@@ -8,6 +8,8 @@ dependencies = [
     "PySide6>=6.6",
     "python-statemachine>=3.2",
     "svgwrite>=1.4.3",
+    "numpy",
+    "ortools"
 ]
 [tool.uv]
 required-version=">=0.13.0"
