@@ -24,7 +24,7 @@ from adapters.retinotopy_mri import retinotopy_to_task
 RETINOTOPY_PATH = Path("~/DBP/DBP_Welcome/DBP-hcp-7T-retinotopy-mapping-Psychopy").expanduser()   # change to yours
 FMRI_GYM_PATH = Path("~/DBP/DBP_Welcome/fmri_gym").expanduser()   # change to yours
 DBP_MTB_PATH = Path("~/DBP/DBP_Welcome/dbp_mtb").expanduser()
-DBP_FMRI_PATH = Path("~/DBP/DBP_Welcome/dbp_cog_mri").expanduser()
+DBP_FMRI_PATH = Path("~/DBP/DBP_Welcome/dbp_cog_fmri").expanduser()
 DBP_MEG_PATH = Path("~/DBP/DBP_Welcome/dbp_meg").expanduser()
 GOXPY_PATH = Path("~/DBP/goxpyriment").expanduser()              # change to yours
 EYETRACKER_PATH = Path("~/DBP/eyelink-track").expanduser()        # change to yours
