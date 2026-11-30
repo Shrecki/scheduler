@@ -10,7 +10,7 @@ tasks_mri = [t for t in TASKS if t.category in [Category.COGNITIVE_TASK_MRI, Cat
 tasks_meg_dict = {t.label: t for t in tasks_meg}
 tasks_mri_dict = {t.label: t for t in tasks_mri}
 
-print(tasks_meg_dict)
+#print(tasks_meg_dict)
 
 
 # Here define tasks of interest
@@ -92,14 +92,14 @@ meg_task_n_repetitions : dict[str, int] = {
     'AI GameStore -game4': 3,
     'AI GameStore -game7': 3,
     'AI GameStore -game8': 3,
-    'Baba Is Auto -all': 9,
-    'Rush Hour -all': 9,
+    'Baba Is Auto -all': 10,
+    'Rush Hour -all': 10,
 
     # Localizers
     'MEG-left-right -(defaults)': 0,
     'MEG-left-right -audio': 0,#8,
     'MEG-button-press': 6,
-    'Multi-Task Battery: set_a_meg': 6,
+    'Multi-Task Battery: set_a_meg': 7,
     'MEG-freeviewing': 4,
     #'MEG-theory-of-mind': 1,
     #'MEG-visual-search': 1,

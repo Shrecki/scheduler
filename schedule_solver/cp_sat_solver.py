@@ -17,7 +17,7 @@ if __name__ == "__main__":
     n_sessions = 6
     
     writeout = True
-    writePath = f"/home/guibertf/DBP/DBP_sessionTemplate/{TYPE}/"
+    writePath = f"/home/guibertf/DBP/DBP_Welcome/DBP_sessionTemplate/{TYPE}/"
     
     if TYPE == "MRI":
         mri_task_target_budget, mri_task_individual_durations, mri_task_types = get_task_durations_and_budgets(retained_levels, task_options_mri, mri_task_priorities, mri_task_n_repetitions, games_allowed_durations,tasks_mri_dict)
