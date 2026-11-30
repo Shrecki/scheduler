@@ -101,7 +101,7 @@ def rig_names(configs: Path | str) -> tuple[str, ...]:
 
 
 def gym_to_task(root: Path | str, category: Category = Category.VIDEO_GAME, duration_s: float = 300,
-                line_category: Category = Category.VIDEO_GAME) -> list[Task]:
+                line_category: Category = Category.VIDEO_GAME, curriculum: str = "all-GMPD3-ABXY-nav") -> list[Task]:
     """The tasks of an fmri-gym checkout, as it is now. No checkout there: none.
 
     A GymTask's parameters:
@@ -127,9 +127,11 @@ def gym_to_task(root: Path | str, category: Category = Category.VIDEO_GAME, dura
         files = [*sorted(folder.glob("*.json"), key=_natural), *sorted(folder.glob("levels/*.json"), key=_natural)]
         curricula = tuple(p.relative_to(folder).with_suffix("").as_posix() for p in files if _plays(p))
         if curricula:
+            if curriculum in curricula:                     # the default: first
+                curricula = (curriculum, *(c for c in curricula if c != curriculum))
             tasks.append(GymTask(
                 f"fmrigym_{folder.name}", _title(folder), category, ("fmri-play",),
-                {"curriculum": curricula, "rig": rigs, "play_to_end": False, "loop": False, "resume": False,
+                {"curriculum": curricula, "rig": rigs, "play_to_end": False, "loop": False, "resume": True,
                  "dummy_trigger": False, "skip_load_games": False},
                 duration_s=duration_s, project=root, backend=folder.name))
     tasks.append(ScriptLine("fmrigym_line", "Script line (fmri-gym)", line_category, ("sh", "-c"),
