@@ -42,13 +42,15 @@ import re
 import shlex
 import sys
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from model.tasks import SESSION_RIG, Category, Task
+from model.tasks import SESSION_RIG, Category, Task, bids_label
 
 TEARDOWN_S = 5.0    # nigym play's --duration is the block's minus this: time to close before the block ends
 SWITCHES = (("loop", "--loop"), ("resume", "--resume"), ("dummy_trigger", "--dummy-trigger"),
             ("skip_load_games", "--skip-load-games"))   # nigym play's, in the order fmri-gym writes them
+PLAY = ("nigym", "play")            # fmri-gym's command for one run
+OLD_PLAY = ("fmri-play",)           # its name before: read in older scripts
 
 
 def _ses(context: dict) -> int:
@@ -65,6 +67,13 @@ class GymTask(Task):
         """Which run of its curriculum this is (nigym play's --run): 1 + the earlier runs of it."""
         return 1 + sum(b.task == self.key and b.params.get("curriculum") == params["curriculum"] for b in before)
 
+    def bids_task(self, params: dict) -> str:
+        """The family's label, plus the game its curriculum plays, without the controls it names
+        ("game4-GMPD3-ABXY-nav": game4, "levels/chainsaw": chainsaw): fmrigymAigamestoreGame4. A
+        curriculum of them all ("all", "all-GMPD3-ABXY-nav"): the family's alone."""
+        game = PurePosixPath({**self.defaults(), **params}["curriculum"]).name.split("-")[0]
+        return bids_label(self.key if game == "all" else f"{self.key}_{game}")
+
     def play(self, params: dict, subject: str, ses: str, run: int, rig: str, block_s: float) -> list[str]:
         """nigym play's arguments for one run of a block of `block_s` seconds."""
         p = {**self.defaults(), **params}
@@ -76,7 +85,7 @@ class GymTask(Task):
 
     def argv(self, params: dict, **context) -> list[str]:
         p = {**self.defaults(), **params}
-        return ["nigym play", *self.play(p, context["subject"], str(_ses(context)), self.run_number(p, context["before"]),
+        return [*PLAY, *self.play(p, context["subject"], str(_ses(context)), self.run_number(p, context["before"]),
                                         f"configs/{p['rig']}", float(context["duration_s"]))]
 
 
@@ -107,12 +116,14 @@ def gym_to_task(root: Path | str, category: Category = Category.VIDEO_GAME, dura
     A GymTask's parameters:
     - curriculum: what its folder can play. Each single level ("levels/<name>") and each curriculum
       that plays several in a row ("<name>": "all", controller variants like "all-GMPD3-ABXY-nav").
+      By default `curriculum`, if the family has it; else its first ("all", or its first level).
     - rig: the session's rig (SESSION_RIG, chosen above the timeline), or one of the rig files,
       configs/<team>/rigs/<rig>.json.
     - play_to_end: no --duration, nigym play plays the curriculum to its end (the block's duration is
       then only the plan). Off: --duration is the block's duration minus TEARDOWN_S, so it has
       time to close before the block ends.
-    - loop, resume, dummy_trigger, skip_load_games: nigym play's switches (`nigym play --help`).
+    - loop, resume, dummy_trigger, skip_load_games: nigym play's switches (`nigym play --help`); resume on
+      by default.
     --subject and --ses are the session's; --run counts the earlier runs of the same curriculum, as
     fmri-gym's session scripts do. Inside a curriculum (phases, seeds, keys): fmri-gym's session-editor.
     """
@@ -126,11 +137,11 @@ def gym_to_task(root: Path | str, category: Category = Category.VIDEO_GAME, dura
     for folder in sorted(p for p in configs.glob("curricula/*") if p.is_dir()):
         files = [*sorted(folder.glob("*.json"), key=_natural), *sorted(folder.glob("levels/*.json"), key=_natural)]
         curricula = tuple(p.relative_to(folder).with_suffix("").as_posix() for p in files if _plays(p))
+        if curriculum in curricula:                     # the default: first
+            curricula = (curriculum, *(c for c in curricula if c != curriculum))
         if curricula:
-            if curriculum in curricula:                     # the default: first
-                curricula = (curriculum, *(c for c in curricula if c != curriculum))
             tasks.append(GymTask(
-                f"fmrigym_{folder.name}", _title(folder), category, ("nigym play",),
+                f"fmrigym_{folder.name}", _title(folder), category, PLAY,
                 {"curriculum": curricula, "rig": rigs, "play_to_end": False, "loop": False, "resume": True,
                  "dummy_trigger": False, "skip_load_games": False},
                 duration_s=duration_s, project=root, backend=folder.name))
@@ -164,7 +175,6 @@ def _title(folder: Path) -> str:
 
 # --- the session, as a script ----------------------------------------------------------------------
 HEADER = ["#!/bin/sh", "# fmri-gym session: one line per run, in order.", "set -e"]
-PLAY = ["uv", "run", "nigym play"]
 HEAD_VARS = ('"$SUBJECT"', '"$SES"', '"$RIG"')      # written unquoted, for the shell to expand
 MARK = "# scheduler:"
 ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)")
@@ -207,7 +217,7 @@ class SessionScripts:
             on_session_rig = p.get("rig") == SESSION_RIG
             argv, recording, outdir = session.commands(i)
             if isinstance(task, GymTask):                # as GymTask.argv, with the variables
-                words = task.in_project(["nigym play", *task.play(p, '"$SUBJECT"', '"$SES"', task.run_number(p, session.blocks[:i]),
+                words = task.in_project([*PLAY, *task.play(p, '"$SUBJECT"', '"$SES"', task.run_number(p, session.blocks[:i]),
                                                                  '"$RIG"' if on_session_rig else f"configs/{p['rig']}",
                                                                  task.time_left(block.duration_ms / 1000))])
                 command = " ".join(w if w in HEAD_VARS else word(w) for w in words)
@@ -365,18 +375,17 @@ UV_VALUED = {"--directory", "--project", "--python", "-p", "--with", "--env-file
 
 
 def _play_args(words: list[str], values: dict) -> argparse.Namespace | None:
-    """nigym play's arguments, if the words play one run (`uv run [uv's options] nigym play ...` or
-    `nigym play ...`)."""
+    """nigym play's arguments, if the words play one run (`[uv run [uv's options]] nigym play ...`, or
+    fmri-play ..., as older scripts have it)."""
     words = [_expand(word, values) for word in words]
-    if words[:2] == PLAY[:2]:                       # uv's own options come before the command
-        rest = words[2:]
-        while rest and rest[0].startswith("-"):
-            rest = rest[2:] if rest[0] in UV_VALUED else rest[1:]
-        words = [*PLAY[:2], *rest]
-    for prefix in (PLAY, PLAY[2:]):
-        if words[:len(prefix)] == prefix:
+    if words[:2] == ["uv", "run"]:                  # uv's own options come before the command
+        words = words[2:]
+        while words and words[0].startswith("-"):
+            words = words[2:] if words[0] in UV_VALUED else words[1:]
+    for command in (PLAY, OLD_PLAY):
+        if tuple(words[:len(command)]) == command:
             try:
-                return FLAGS.parse_args(words[len(prefix):])
+                return FLAGS.parse_args(words[len(command):])
             except ValueError:
                 return None
     return None
