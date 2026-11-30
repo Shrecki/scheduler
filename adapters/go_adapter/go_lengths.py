@@ -234,15 +234,26 @@ def eye_movements(flags: dict, source: Path) -> float:
     return waits * READING_S + sum(0.5 + seconds[name] for name in blocks)
 
 
+PAINTINGS = ("stimuli/paintings", 39)  # MEG-freeviewing's default -pictures, and the count get-stimuli.sh installs
+
+
 def freeviewing(flags: dict, source: Path) -> float:
     """MEG-freeviewing: the instructions (not with -autostart), the trigger (-wait-trigger); 1 s of
     fixation, the pictures (-select: their ranks in the folder, "1-20"; empty: all), each
     -display-time (its fades within it), -isi of fixation between two, then 1 s of fixation. The
-    pictures are the .jpg, .jpeg and .png files of -pictures (a relative path is from the root of the
-    repository, two folders above the source folder): not in the repository, they must have been
-    downloaded on this PC (./get-stimuli.sh MEG-freeviewing)."""
+    pictures are the .jpg, .jpeg and .png files of -pictures, as the program lists them (not a hidden
+    file or a folder; a relative path is from the root of the repository, two folders above the source
+    folder). They are not in the repository: ./get-stimuli.sh MEG-freeviewing downloads them on each
+    PC. Until it has, the default folder is planned with the 39 the script installs (it checks their
+    number; the program itself will not start without them); any other folder must be there."""
     folder = source.parent.parent / flags["pictures"]              # an absolute -pictures: itself
-    count = sum(path.suffix.lower() in (".jpg", ".jpeg", ".png") for path in folder.iterdir())
+    if folder.is_dir():
+        count = sum(p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".jpg", ".jpeg", ".png")
+                    for p in folder.iterdir())
+    elif flags["pictures"] == PAINTINGS[0]:
+        count = PAINTINGS[1]
+    else:
+        raise FileNotFoundError(f"no folder {folder}")
     if not count:
         raise FileNotFoundError(f"no pictures in {folder}")
     n = len(ranks(flags["select"], count))
