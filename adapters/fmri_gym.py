@@ -1,12 +1,12 @@
 """fmri-gym, seen from the scheduler: its games as tasks, and its session scripts as a script format.
 
-To the scheduler, a game is one more command to run (fmri-play). This file is the only one that
+To the scheduler, a game is one more command to run (nigym play). This file is the only one that
 knows fmri-gym: task_definitions.py lists its tasks (GAME_TASKS = gym_to_task(...)), and main.py
 gives its script format to the session (SessionScripts(...)).
 
 - gym_to_task(root): reads an fmri-gym checkout and returns one GymTask per game family (its
   configs/curricula/<backend>/ folder), plus ScriptLine, for a line of a session script that is no
-  fmri-play run.
+  nigym play run.
 - rig_names(configs): fmri-gym's rig files (configs/<team>/rigs/<name>.json), which every task with a
   rig shares (task_definitions' RIGS): a block plays with the session's rig unless it picks another.
 - SessionScripts(root, paths=PATHS): the session as a session script in fmri-gym's format
@@ -22,7 +22,7 @@ gives its script format to the session (SessionScripts(...)).
     RIG=configs/examples/rigs/laptop.json
     SES=${1:-002}
     #RUN
-    uv run --directory "$FMRI_GYM_PATH" --no-sync fmri-play --curriculum configs/curricula/coom/all.json --subject "$SUBJECT" --ses "$SES" --run 1 --rig "$RIG" --duration 60 --loop --resume
+    uv run --directory "$FMRI_GYM_PATH" --no-sync nigym play --curriculum configs/curricula/coom/all.json --subject "$SUBJECT" --ses "$SES" --run 1 --rig "$RIG" --duration 60 --loop --resume
     mkdir -p "$SESSION_DIR/blocks/02_mtb" && uv run --directory "$DBP_MTB_PATH" --no-sync python run.py ...  # scheduler: {...}
     mkdir -p "$SESSION_DIR/blocks/03_meg_arc" && (cd "$DBP_MEG_PATH" && "$DBP_MEG_PATH/bin/MEG-ARC" -s=01)  # scheduler: {...}
 
@@ -46,9 +46,9 @@ from pathlib import Path
 
 from model.tasks import SESSION_RIG, Category, Task
 
-TEARDOWN_S = 5.0    # fmri-play's --duration is the block's minus this: time to close before the block ends
+TEARDOWN_S = 5.0    # nigym play's --duration is the block's minus this: time to close before the block ends
 SWITCHES = (("loop", "--loop"), ("resume", "--resume"), ("dummy_trigger", "--dummy-trigger"),
-            ("skip_load_games", "--skip-load-games"))   # fmri-play's, in the order fmri-gym writes them
+            ("skip_load_games", "--skip-load-games"))   # nigym play's, in the order fmri-gym writes them
 
 
 def _ses(context: dict) -> int:
@@ -58,15 +58,15 @@ def _ses(context: dict) -> int:
 # --- the games, as tasks -------------------------------------------------------------------------
 @dataclass(frozen=True)
 class GymTask(Task):
-    """One game family: fmri-play, on one of the family's curricula."""
+    """One game family: nigym play, on one of the family's curricula."""
     backend: str = ""                   # its folder, configs/curricula/<backend>/
 
     def run_number(self, params: dict, before: list) -> int:
-        """Which run of its curriculum this is (fmri-play's --run): 1 + the earlier runs of it."""
+        """Which run of its curriculum this is (nigym play's --run): 1 + the earlier runs of it."""
         return 1 + sum(b.task == self.key and b.params.get("curriculum") == params["curriculum"] for b in before)
 
     def play(self, params: dict, subject: str, ses: str, run: int, rig: str, block_s: float) -> list[str]:
-        """fmri-play's arguments for one run of a block of `block_s` seconds."""
+        """nigym play's arguments for one run of a block of `block_s` seconds."""
         p = {**self.defaults(), **params}
         words = ["--curriculum", f"configs/curricula/{self.backend}/{p['curriculum']}.json",
                  "--subject", subject, "--ses", ses, "--run", str(run), "--rig", rig]
@@ -76,13 +76,13 @@ class GymTask(Task):
 
     def argv(self, params: dict, **context) -> list[str]:
         p = {**self.defaults(), **params}
-        return ["fmri-play", *self.play(p, context["subject"], str(_ses(context)), self.run_number(p, context["before"]),
+        return ["nigym play", *self.play(p, context["subject"], str(_ses(context)), self.run_number(p, context["before"]),
                                         f"configs/{p['rig']}", float(context["duration_s"]))]
 
 
 @dataclass(frozen=True)
 class ScriptLine(Task):
-    """A line of a session script that is no fmri-play run, run as the script runs it: in the fmri-gym
+    """A line of a session script that is no nigym play run, run as the script runs it: in the fmri-gym
     folder, with $SUBJECT, $SES and $RIG set, by the shell (not in fmri-gym's Python environment)."""
 
     def in_project(self, argv: list[str]) -> list[str]:
@@ -109,10 +109,10 @@ def gym_to_task(root: Path | str, category: Category = Category.VIDEO_GAME, dura
       that plays several in a row ("<name>": "all", controller variants like "all-GMPD3-ABXY-nav").
     - rig: the session's rig (SESSION_RIG, chosen above the timeline), or one of the rig files,
       configs/<team>/rigs/<rig>.json.
-    - play_to_end: no --duration, fmri-play plays the curriculum to its end (the block's duration is
+    - play_to_end: no --duration, nigym play plays the curriculum to its end (the block's duration is
       then only the plan). Off: --duration is the block's duration minus TEARDOWN_S, so it has
       time to close before the block ends.
-    - loop, resume, dummy_trigger, skip_load_games: fmri-play's switches (`fmri-play --help`).
+    - loop, resume, dummy_trigger, skip_load_games: nigym play's switches (`nigym play --help`).
     --subject and --ses are the session's; --run counts the earlier runs of the same curriculum, as
     fmri-gym's session scripts do. Inside a curriculum (phases, seeds, keys): fmri-gym's session-editor.
     """
@@ -130,7 +130,7 @@ def gym_to_task(root: Path | str, category: Category = Category.VIDEO_GAME, dura
             if curriculum in curricula:                     # the default: first
                 curricula = (curriculum, *(c for c in curricula if c != curriculum))
             tasks.append(GymTask(
-                f"fmrigym_{folder.name}", _title(folder), category, ("fmri-play",),
+                f"fmrigym_{folder.name}", _title(folder), category, ("nigym play",),
                 {"curriculum": curricula, "rig": rigs, "play_to_end": False, "loop": False, "resume": True,
                  "dummy_trigger": False, "skip_load_games": False},
                 duration_s=duration_s, project=root, backend=folder.name))
@@ -145,7 +145,7 @@ def _natural(path: Path) -> list:
 
 
 def _plays(path: Path) -> bool:
-    """A curriculum fmri-play can be given: a JSON object with a "curriculum" list."""
+    """A curriculum nigym play can be given: a JSON object with a "curriculum" list."""
     try:
         return isinstance(json.loads(path.read_text(encoding="utf-8")).get("curriculum"), list)
     except (OSError, ValueError, AttributeError):
@@ -164,7 +164,7 @@ def _title(folder: Path) -> str:
 
 # --- the session, as a script ----------------------------------------------------------------------
 HEADER = ["#!/bin/sh", "# fmri-gym session: one line per run, in order.", "set -e"]
-PLAY = ["uv", "run", "fmri-play"]
+PLAY = ["uv", "run", "nigym play"]
 HEAD_VARS = ('"$SUBJECT"', '"$SES"', '"$RIG"')      # written unquoted, for the shell to expand
 MARK = "# scheduler:"
 ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)")
@@ -180,7 +180,7 @@ class SessionScripts:
     those it uses at its top, with SESSION_DIR (the session's data folder), and its lines use them.
 
     Each line plays one run on its own, as the scheduler plays it: uv run --directory "$FMRI_GYM_PATH" ...
-    fmri-gym's session editor reads those as commands; it edits only lines that start with uv run fmri-play."""
+    fmri-gym's session editor reads those as commands; it edits only lines that start with uv run nigym play."""
 
     def __init__(self, root: Path | str, tasks: list[Task], paths: dict | None = None):
         self.root, self.tasks = Path(root).expanduser().absolute(), tasks
@@ -207,7 +207,7 @@ class SessionScripts:
             on_session_rig = p.get("rig") == SESSION_RIG
             argv, recording, outdir = session.commands(i)
             if isinstance(task, GymTask):                # as GymTask.argv, with the variables
-                words = task.in_project(["fmri-play", *task.play(p, '"$SUBJECT"', '"$SES"', task.run_number(p, session.blocks[:i]),
+                words = task.in_project(["nigym play", *task.play(p, '"$SUBJECT"', '"$SES"', task.run_number(p, session.blocks[:i]),
                                                                  '"$RIG"' if on_session_rig else f"configs/{p['rig']}",
                                                                  task.time_left(block.duration_ms / 1000))])
                 command = " ".join(w if w in HEAD_VARS else word(w) for w in words)
@@ -365,8 +365,8 @@ UV_VALUED = {"--directory", "--project", "--python", "-p", "--with", "--env-file
 
 
 def _play_args(words: list[str], values: dict) -> argparse.Namespace | None:
-    """fmri-play's arguments, if the words play one run (`uv run [uv's options] fmri-play ...` or
-    `fmri-play ...`)."""
+    """nigym play's arguments, if the words play one run (`uv run [uv's options] nigym play ...` or
+    `nigym play ...`)."""
     words = [_expand(word, values) for word in words]
     if words[:2] == PLAY[:2]:                       # uv's own options come before the command
         rest = words[2:]
