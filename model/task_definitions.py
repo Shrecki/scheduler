@@ -57,16 +57,16 @@ COG_TASKS_MRI = COG_TASKS_MRI + [Task("Syllogism", "Syllogism", Category.COGNITI
          duration_s=420, project=EYETRACKER_PATH)]
 
 COG_TASKS_MEG: list[Task] = with_recording(go_to_task(DBP_MEG_PATH / "bin", ["MEG-Reading-Sentences", "MEG-ARC", "MEG-Intuitive-Physics", "MEG-Mental-Rotation", "MEG-spatial-working-memory", "MEG-VCS", "MEG-verbal-working-memory", "MEG-visual-search", "MEG-WCS", "MEG-theory-of-mind"],
-                                        category=Category.COGNITIVE_TASK_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd"), EYES)
+                                        category=Category.COGNITIVE_TASK_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), EYES)
 
 MOVIE_MEG: list[Task] = with_recording(go_to_task(DBP_MEG_PATH / "bin", ["MEG-movie"],
-                                        category=Category.MOVIE_WATCHING, duration_s=120, sources=DBP_MEG_PATH / "cmd"), EYES)
+                                        category=Category.MOVIE_WATCHING, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), EYES)
 
 COG_TASKS: list[Task] = COG_TASKS_MRI + COG_TASKS_MEG
 
 
 LOCALIZERS_MEG: list[Task] = with_recording(go_to_task(DBP_MEG_PATH / "bin", ["MEG-eye-movements", "MEG-left-right", "MEG-retinotopy", "MEG-motor-localizer", "MEG-localizer", "MEG-localizer2", "MEG-localizer3","Retinotopy-multifocal", "MEG-left-right", "MEG-button-press", "MEG-freeviewing"],
-                                        category=Category.LOCALIZER_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd"), EYES)
+                                        category=Category.LOCALIZER_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), EYES)
 
 LOCALIZERS_MEG = LOCALIZERS_MEG + with_recording(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MEG, rigs=RIGS), EYES)
 LOCALIZERS_MRI: list[Task] =  with_recording(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MRI, rigs=RIGS), EYES)

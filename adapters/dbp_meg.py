@@ -24,6 +24,13 @@ shows the program's built-in defaults). The subject flag (FILLED: goxpyriment's 
 parameter: it gets the session's subject, in letters and digits (sub-07: 07), which also keeps
 goxpyriment from opening its setup dialog.
 
+A program's -rig and -controls, as for DBP_MTB: drop-downs of JSON files, not text fields.
+- -rig: fmri-gym's rig files (`rigs`, task_definitions' RIGS), the session's unless the block picks
+  another; always given, as a file (-rig <file>: in a session script, the session's is "$RIG"'s). No
+  `rigs`: not offered, the program keeps its config file's.
+- -controls: None (not given: the program's own controls), or one of controls/*.json, in the folder
+  above bin/ (-controls=<that file>).
+
 What the program's source folder (`sources`/<program>/) adds:
 - Runs: a program with a -run flag whose folder has numbered run files (stimuli/arc_stimuli_run2.csv: 2)
   offers "next" or one of those numbers (GoTask.run_number).
@@ -49,12 +56,13 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from .go_adapter.go_lengths import LENGTHS, protocol_s, run_files, rows
-from model.tasks import Category, Task
+from model.tasks import SESSION_RIG, Category, Task
 import math
 
 READING_S = 30          # a screen that waits for a key press, counted this long at most
 
 NEXT = "next"   # a run choice: the one after the earlier blocks' (see GoTask.run_number)
+CONTROLS = "controls"   # the folder of the controls files (-controls), above bin/, as DBP_MTB's
 FILLED = ("s", "subject", "subj", "sub", "participant")    # a flag that gets the session's subject
 SKIPPED = {"h", "help", "version"}                          # flags that are no block parameter
 SITE_FLAGS = ("w", "resolution", "d", "exclusive-fullscreen", "no-realtime", "realtime-priority", "center-shift-*",
@@ -101,10 +109,15 @@ class GoTask(Task):
             words.append(f"-{self.subject_flag}={_label(context['subject'])}")
         for name, default in self.defaults().items():
             value = p[name]
+            if name == "rig" and self.choices("rig"):   # a rig file, always: the session's ($RIG) or the block's
+                words += ["-rig", context["rig_file"]]
+                continue
             if value == NEXT:
                 value = self.run_number(context["before"])
             elif value == default:                  # only what the block changes
                 continue
+            elif name == "controls" and self.choices("controls"):     # a file of controls/
+                value = Path(self.project) / CONTROLS / f"{value}.json"
             words.append(f"-{name}={str(value).lower() if isinstance(value, bool) else value}")
         return words
 
@@ -112,7 +125,7 @@ class GoTask(Task):
 def go_to_task(bin_dir: Path | str, names: list[str] | None = None, category: Category = Category.LOCALIZER_MEG,
                duration_s: float = 300, durations: dict | None = None, startup_s: float = 0,
                sources: Path | str | None = None, lengths: dict | None = None,
-               hidden: tuple[str, ...] = SITE_FLAGS) -> list[Task]:
+               hidden: tuple[str, ...] = SITE_FLAGS, rigs: tuple[str, ...] = ()) -> list[Task]:
     """The programs in `bin_dir` (only `names`, if given), as they are now: one task each, run in the
     folder above bin/. Programs not there are left out, and said.
 
@@ -123,6 +136,8 @@ def go_to_task(bin_dir: Path | str, names: list[str] | None = None, category: Ca
     by program name or key (go_lengths.LENGTHS, and yours, which win: functions or expressions); else its
     default protocol's length (table-driven programs); else `duration_s`. `hidden`:
     the flags not offered, as names or patterns ("ttl-*"); the program keeps its defaults for them.
+    `rigs`: fmri-gym's rig files, a -rig's choices (none: -rig is not offered); a -controls' choices are
+    None and the files of controls/ above bin/ (see the top of this file).
     """
     bin_dir = Path(bin_dir).expanduser()
     if not bin_dir.is_dir():
@@ -132,6 +147,7 @@ def go_to_task(bin_dir: Path | str, names: list[str] | None = None, category: Ca
         programs = [bin_dir / name for name in names]
     else:
         programs = sorted(p for p in bin_dir.iterdir() if p.is_file() and os.access(p, os.X_OK))
+    controls = sorted((p.stem for p in (bin_dir.parent / CONTROLS).glob("*.json")), key=str.lower)
     tasks: list[Task] = []
     for program in programs:
         if not (program.is_file() and os.access(program, os.X_OK)):
@@ -148,6 +164,13 @@ def go_to_task(bin_dir: Path | str, names: list[str] | None = None, category: Ca
         defaults = dict(params)                                                 # every flag, for lengths
         flags = {n.replace("-", "_"): v for n, v in params.items() if type(v) in (int, float)}  # for expressions
         params = {n: v for n, v in params.items() if not any(fnmatch.fnmatchcase(n, h) for h in hidden)}
+        if "rig" in params:                     # drop-downs of JSON files, as for DBP_MTB
+            if rigs:
+                params["rig"] = (SESSION_RIG, *rigs)
+            else:
+                del params["rig"]
+        if "controls" in params:
+            params["controls"] = (None, *controls)
         runs = run_files(folder)
         if runs and type(params.get("run")) is int:
             params["run"] = (NEXT, *runs)
