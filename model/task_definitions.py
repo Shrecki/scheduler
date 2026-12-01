@@ -27,7 +27,7 @@ DBP_MTB_PATH = Path("~/DBP/DBP_Welcome/dbp_mtb").expanduser()
 DBP_FMRI_PATH = Path("~/DBP/DBP_Welcome/dbp_cog_fmri").expanduser()
 DBP_MEG_PATH = Path("~/DBP/DBP_Welcome/dbp_meg").expanduser()
 GOXPY_PATH = Path("~/DBP/goxpyriment").expanduser()              # change to yours
-EYETRACKER_PATH = Path("~/DBP/eyelink-track").expanduser()        # change to yours
+EYETRACKER_PATH = Path("~/DBP/DBP_Welcome/eyelink_track").expanduser()        # change to yours
 DATA_DIR = (ROOT / "output").absolute()                           # the eyetracker's data: change to yours
 
 RIGS_DIR = (FMRI_GYM_PATH / "configs").absolute()
