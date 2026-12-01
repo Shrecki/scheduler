@@ -18,7 +18,7 @@ from adapters.fmri_gym import gym_to_task, rig_names
 from adapters.dbp_mtb import mtb_to_task
 from adapters.dbp_fmri import dbp_fmri_to_task
 from adapters.dbp_meg import go_to_task
-from .tasks import ROOT, SESSION_RIG, Category, Recording, Task, app, uv, view, with_recording, NEXT
+from .tasks import ROOT, SESSION_RIG, Category, Recording, Task, app, uv, view, with_recording, with_defaults, NEXT
 from adapters.retinotopy_mri import retinotopy_to_task
 
 RETINOTOPY_PATH = Path("~/DBP/DBP_Welcome/DBP-hcp-7T-retinotopy-mapping-Psychopy").expanduser()   # change to yours
@@ -43,18 +43,17 @@ EYES = Recording(("python", "eyetrack_record.py", "--run-simultaneous"), ready="
                  startup_s=10, stop_grace_s=10) if RECORD_EYES else None
 
 # Every game of the fmri-gym checkout: one task per game family, its levels and curricula as choices.
-GAME_TASKS = with_recording(gym_to_task(FMRI_GYM_PATH), EYES)
+GAME_TASKS = with_recording(with_defaults(gym_to_task(FMRI_GYM_PATH), curriculum="*-GMPD3-ABXY-nav", resume=True), EYES)
 
 # Every task of dbp_mri's run.py (ARC, VCST, WCST): its options as parameters, the rig and its
 # controls/ (button mappings) included.
-COG_TASKS_MRI: list[Task] = with_recording(dbp_fmri_to_task(DBP_FMRI_PATH, Category.COGNITIVE_TASK_MRI, startup_s=20, rigs=RIGS,
-                                             length="MAX_RUN_DURATION + FINAL_FIXATION + RUN_FEEDBACK_DURATION"), EYES)
+#GAME_TASKS = with_recording(with_defaults(gym_to_task(FMRI_GYM_PATH), curriculum="*-GMPD3-ABXY-nav", resume=True), EYES)
+#COG_TASKS_MRI = with_recording(with_defaults(dbp_fmri_to_task(...), controller="gamepad", controls="*GMPD3*"), EYES)
+#... with_recording(with_defaults(mtb_to_task(...), controls="*GMPD3*"), EYES)      # both MTB lines
 
-COG_TASKS_MRI = COG_TASKS_MRI + [Task("Syllogism", "Syllogism", Category.COGNITIVE_TASK_MRI,
-         ("retinotopy", "--subject", "{subject}", "--session", "{ses:02d}", "--run", "{run:02d}", "--photodiode",
-          "--screen", "{screen}"),
-         {"run": (NEXT, 1, 2, 3, 4), "photodiode": False, "screen": 1},
-         duration_s=420, project=EYETRACKER_PATH)]
+COG_TASKS_MRI: list[Task] = with_recording(with_defaults(dbp_fmri_to_task(DBP_FMRI_PATH, Category.COGNITIVE_TASK_MRI, startup_s=20, rigs=RIGS,
+                                             length="MAX_RUN_DURATION + FINAL_FIXATION + RUN_FEEDBACK_DURATION"),
+                                             controller="gamepad", controls="*-GMPD3*"), EYES)
 
 COG_TASKS_MEG: list[Task] = with_recording(go_to_task(DBP_MEG_PATH / "bin", ["MEG-Reading-Sentences", "MEG-ARC", "MEG-Intuitive-Physics", "MEG-Mental-Rotation", "MEG-spatial-working-memory", "MEG-VCS", "MEG-verbal-working-memory", "MEG-visual-search", "MEG-WCS", "MEG-theory-of-mind"],
                                         category=Category.COGNITIVE_TASK_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), EYES)
@@ -68,9 +67,9 @@ COG_TASKS: list[Task] = COG_TASKS_MRI + COG_TASKS_MEG
 LOCALIZERS_MEG: list[Task] = with_recording(go_to_task(DBP_MEG_PATH / "bin", ["MEG-eye-movements", "MEG-left-right", "MEG-retinotopy", "MEG-motor-localizer", "MEG-localizer", "MEG-localizer2", "MEG-localizer3","Retinotopy-multifocal", "MEG-left-right", "MEG-button-press", "MEG-freeviewing"],
                                         category=Category.LOCALIZER_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), EYES)
 
-LOCALIZERS_MEG = LOCALIZERS_MEG + with_recording(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MEG, rigs=RIGS), EYES)
-LOCALIZERS_MRI: list[Task] =  with_recording(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MRI, rigs=RIGS), EYES)
-LOCALIZERS_MRI = LOCALIZERS_MRI + with_recording(retinotopy_to_task(RETINOTOPY_PATH, Category.LOCALIZER_MRI, startup_s=20, rigs=RIGS), EYES)
+LOCALIZERS_MEG = LOCALIZERS_MEG + with_recording(with_defaults(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MEG, rigs=RIGS), controls="mtb-GMPD3*"), EYES)
+LOCALIZERS_MRI: list[Task] =  with_recording(with_defaults(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MRI, rigs=RIGS), controls="mtb-GMPD3"), EYES)
+LOCALIZERS_MRI = LOCALIZERS_MRI + with_recording(with_defaults(retinotopy_to_task(RETINOTOPY_PATH, Category.LOCALIZER_MRI, startup_s=20, rigs=RIGS), controls="gmpd3"), EYES)
 
 
 EYETRACKERS: list[Task] = [

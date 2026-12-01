@@ -110,20 +110,20 @@ def rig_names(configs: Path | str) -> tuple[str, ...]:
 
 
 def gym_to_task(root: Path | str, category: Category = Category.VIDEO_GAME, duration_s: float = 300,
-                line_category: Category = Category.VIDEO_GAME, curriculum: str = "all-GMPD3-ABXY-nav") -> list[Task]:
+                line_category: Category = Category.VIDEO_GAME) -> list[Task]:
     """The tasks of an fmri-gym checkout, as it is now. No checkout there: none.
 
     A GymTask's parameters:
     - curriculum: what its folder can play. Each single level ("levels/<name>") and each curriculum
       that plays several in a row ("<name>": "all", controller variants like "all-GMPD3-ABXY-nav").
-      By default `curriculum`, if the family has it; else its first ("all", or its first level).
+      By default its first ("all", or its first level); task_definitions.py picks another (with_defaults).
     - rig: the session's rig (SESSION_RIG, chosen above the timeline), or one of the rig files,
       configs/<team>/rigs/<rig>.json.
     - play_to_end: no --duration, nigym play plays the curriculum to its end (the block's duration is
       then only the plan). Off: --duration is the block's duration minus TEARDOWN_S, so it has
       time to close before the block ends.
-    - loop, resume, dummy_trigger, skip_load_games: nigym play's switches (`nigym play --help`); resume on
-      by default.
+    - loop, resume, dummy_trigger, skip_load_games: nigym play's switches (`nigym play --help`), off by
+      default (task_definitions.py can turn one on: with_defaults).
     --subject and --ses are the session's; --run counts the earlier runs of the same curriculum, as
     fmri-gym's session scripts do. Inside a curriculum (phases, seeds, keys): fmri-gym's session-editor.
     """
@@ -137,12 +137,10 @@ def gym_to_task(root: Path | str, category: Category = Category.VIDEO_GAME, dura
     for folder in sorted(p for p in configs.glob("curricula/*") if p.is_dir()):
         files = [*sorted(folder.glob("*.json"), key=_natural), *sorted(folder.glob("levels/*.json"), key=_natural)]
         curricula = tuple(p.relative_to(folder).with_suffix("").as_posix() for p in files if _plays(p))
-        if curriculum in curricula:                     # the default: first
-            curricula = (curriculum, *(c for c in curricula if c != curriculum))
         if curricula:
             tasks.append(GymTask(
                 f"fmrigym_{folder.name}", _title(folder), category, PLAY,
-                {"curriculum": curricula, "rig": rigs, "play_to_end": False, "loop": False, "resume": True,
+                {"curriculum": curricula, "rig": rigs, "play_to_end": False, "loop": False, "resume": False,
                  "dummy_trigger": False, "skip_load_games": False},
                 duration_s=duration_s, project=root, backend=folder.name))
     tasks.append(ScriptLine("fmrigym_line", "Script line (fmri-gym)", line_category, ("sh", "-c"),

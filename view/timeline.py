@@ -172,9 +172,17 @@ class RunCard(DragSource):
         self.press = None
 
     def contextMenuEvent(self, event):
-        """In design: what can be done with the selected runs (this one alone, if it is not selected)."""
+        """In design: what can be done with the selected runs (this one alone, if it is not selected).
+        While recording: edit this run in full (its task, duration and parameters), unless it is playing."""
         t = self.timeline
-        if not (self.inline and t.session.in_state("design")):
+        if not self.inline:
+            return
+        if not t.session.in_state("design"):
+            if t.session.in_state("recording") and t.session.editable(self.index):
+                menu = QMenu(self)
+                edit = menu.addAction(f"Edit run-{self.index + 1:02d}…")
+                if menu.exec(event.globalPos()) is edit:
+                    t.show_run(self.index, editing=True)
             return
         if self.index not in t.selection():
             t.select(self.index)
@@ -237,7 +245,8 @@ class RunPopup(QFrame):
         self.card.sync(block)
         self.hint.setText("Esc or a click elsewhere closes this" if self.editing else
                           "Click the run to edit it" if s.in_state("design") else
-                          "Click the run to play it" if s.in_state("idle") else "")
+                          "Click the run to play it, right-click it to edit it" if s.in_state("idle") else
+                          "Right-click the run to edit it" if s.editable(self.index) else "")
         self.hint.setVisible(bool(self.hint.text()))
         if new or not self.editing:                 # an editor stays put while its run changes size
             self.place(self.timeline.cards[self.index])
@@ -391,7 +400,7 @@ class Timeline(QScrollArea):
         self.zoom_reset.setEnabled(abs(self.zoom - 1) > 1e-3)
         self.content.setFixedSize(int(2 * PAD + axis * k), TOP + CARD_H + 2 * PAD)
         self.overlay.setGeometry(self.content.rect())
-        now, idle, design = s.now(), s.in_state("idle"), s.in_state("design")
+        now, idle, design, recording = s.now(), s.in_state("idle"), s.in_state("design"), s.in_state("recording")
         rects, veils = [], []
         for i, ((b, x, n), card) in enumerate(zip(items, self.cards)):
             rect = QRectF(PAD + x * k, TOP, max(n * k - GAP, 8), CARD_H)
@@ -400,7 +409,7 @@ class Timeline(QScrollArea):
             cut = card.cut_off()
             card.scroll.setAttribute(Qt.WA_TransparentForMouseEvents, cut)   # pointer and clicks go to the run
             card.setToolTip(f"run-{i + 1:02d}: {b.label}, {fmt(b.duration_ms)}"
-                            + ("\nClick to play it" if idle else ""))
+                            + ("\nClick to play it" if idle else "") + ("\nRight-click to edit it" if recording and s.editable(i) else ""))
             card.setCursor(Qt.PointingHandCursor if idle or (design and cut) else Qt.ArrowCursor)
             played = 1.0 if b.ended_at else b.played_ms(now) / n
             if played > 0:
@@ -409,7 +418,6 @@ class Timeline(QScrollArea):
             card.sync(b)
             rects.append(rect)
         self.rects = rects
-        recording = s.in_state("recording")
         o = self.overlay
         o.veils, o.empty = veils, not items
         o.current = rects[s.index] if s.playing() and 0 <= s.index < len(rects) else None

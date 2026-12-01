@@ -17,6 +17,7 @@ stops as soon as the task ends. A shell function does it (Recording.function), d
 a session script, each run a call to it; the scheduler runs that same function.
 """
 
+import fnmatch
 import re
 import shlex
 import sys
@@ -47,7 +48,7 @@ class Recording:
     task starts once the recording's output says it is `ready`, not at all if the recording ended
     before; as soon as the task ends, the recording is stopped (SIGTERM: it saves). Its `command` is the
     same for every run, written once, in its shell function; each run gives it `args`, whose
-    placeholders are the task's, plus {task} (the task's key as a BIDS label: bids_label) and {run} (the
+    placeholders are the task's, plus {task} (the run's BIDS task label: Task.bids_task) and {run} (the
     run the task plays, as its command's --run says; else its n-th run in the session)."""
     command: tuple[str, ...]            # the recorder, the same for every run (in its function)
     ready: str                          # what its output says once it records (or waits for the trigger)
@@ -139,6 +140,10 @@ class Task:
         """argv as it runs, the same for the scheduler and a session script (in_project)."""
         return in_project(self.project, argv)
 
+    def bids_task(self, params: dict) -> str:
+        """Its name for a run with `params`, as a BIDS task label ({task} of its recording): its key's."""
+        return bids_label(self.key)
+
     def time_left(self, block_s: float) -> float:
         """Of a block of `block_s` seconds, the time for the task itself ({duration_s}): less its
         recording's startup."""
@@ -162,6 +167,42 @@ def with_recording(tasks: list[Task], recording: Recording | None) -> list[Task]
     if recording is None:
         return list(tasks)
     return [replace(t, recording=recording, duration_s=t.duration_s + recording.startup_s) for t in tasks]
+
+
+def with_defaults(tasks: list[Task], **defaults) -> list[Task]:
+    """`tasks`, with other defaults for these parameters ({name}=value), where a task has the parameter
+    and a value that fits: for a parameter with choices, the first choice that is the value, or that
+    matches it as a pattern ("*GMPD3*", ignoring case), or, given several, the first of them that one
+    does; else a value of the parameter's type. Any other task keeps its own. A parameter that no task
+    took is said: a name or a value mistyped."""
+    fitted, out = set(), []
+    for task in tasks:
+        params = dict(task.params)
+        for name, wanted in defaults.items():
+            if name in params and (value := _default(task, name, wanted)) is not MISSING:
+                params[name] = value
+                fitted.add(name)
+        out.append(replace(task, params=params) if params != task.params else task)
+    for name in defaults.keys() - fitted:
+        print(f"with_defaults: no task takes {name}={defaults[name]!r}: none changed", file=sys.stderr)
+    return out
+
+
+MISSING = object()
+
+
+def _default(task: Task, name: str, wanted) -> object:
+    """Parameter `name` of `task` with the default with_defaults asks for (choices: that one first), or
+    MISSING when none fits."""
+    choices = task.choices(name)
+    if choices is None:
+        return wanted if task.accepts(name, wanted) else MISSING
+    for pattern in wanted if isinstance(wanted, (list, tuple)) else (wanted,):
+        for choice in choices:
+            if choice == pattern or (isinstance(choice, str) and isinstance(pattern, str)
+                                     and fnmatch.fnmatchcase(choice.lower(), pattern.lower())):
+                return (choice, *(c for c in choices if c != choice))
+    return MISSING
 
 
 def run_given(argv: list[str]) -> int | None:
