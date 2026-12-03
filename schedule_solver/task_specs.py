@@ -12,18 +12,20 @@ tasks_mri_dict = {t.label: t for t in tasks_mri}
 
 #print(tasks_meg_dict)
 
+print(tasks_mri_dict)
 
 # Here define tasks of interest
-retained_meg_tasks = ['AI GameStore', 'Baba Is Auto', 'Rush Hour', 'MEG-left-right', 'MEG-button-press', 'MEG-theory-of-mind', 'MEG-visual-search', 'MEG-verbal-working-memory', 'MEG-Reading-Sentences', 'MEG-eye-movements', 'MEG-Mental-Rotation', 'MEG-Intuitive-Physics', 'MEG-movie', 'MEG-ARC', 'MEG-VCS', 'MEG-WCS','MEG-retinotopy', 'EyeTrack Calibration (MEG)', 'Multi-Task Battery: set_a_meg', 'MEG-freeviewing']
+retained_meg_tasks = ['AI GameStore', 'Baba Is Auto', 'ViZDoom', 'Rush Hour', 'MEG-left-right', 'MEG-button-press', 'MEG-theory-of-mind', 'MEG-visual-search', 'MEG-verbal-working-memory', 'MEG-Reading-Sentences', 'MEG-eye-movements', 'MEG-Mental-Rotation', 'MEG-Intuitive-Physics', 'MEG-movie', 'MEG-ARC', 'MEG-VCS', 'MEG-WCS','MEG-retinotopy', 'EyeTrack Calibration (MEG)', 'Multi-Task Battery: set_a_meg', 'MEG-freeviewing']
 
-retained_mri_tasks = ['ARC', 'VCST', 'WCST', 'Multi-Task Battery: set_a', 'Retinotopy (MRI)', 'AI GameStore','Baba Is Auto', 'Rush Hour', 'EyeTrack Calibration (MRI)', 'Syllogism']
+retained_mri_tasks = ['ARC', 'VCST', 'WCST', 'ViZDoom','Multi-Task Battery: set_a', 'Retinotopy (MRI)', 'AI GameStore','Baba Is Auto', 'Rush Hour', 'EyeTrack Calibration (MRI)', 'syllogism', 'ViZDoom']
 
 
 # Specify here the levels/curricula of interest so we can get them all later for scheduling purposes!
 retained_levels: dict[str, list[str]] = {
     'AI GameStore': ['-game1', '-game4', '-game7', '-game8'],
     'Rush Hour': ['-all'],
-    'Baba Is Auto': ['-all']
+    'Baba Is Auto': ['-all'],
+    'ViZDoom': ['-all'],
 }
 
 task_options_meg: dict[str,list[str]] = {
@@ -38,6 +40,7 @@ games_allowed_durations: dict[str, int] = {
     'AI GameStore': 600, # Time is measured in seconds here
     'Rush Hour': 600,
     'Baba Is Auto': 600,
+    'ViZDoom': 600,
 }
 
 
@@ -50,8 +53,9 @@ mri_task_n_repetitions : dict[str, int] = {
     'AI GameStore -game4': 3,
     'AI GameStore -game7': 3,
     'AI GameStore -game8': 3,
-    'Baba Is Auto -all': 9,
+    'Baba Is Auto -all': 3,
     'Rush Hour -all': 9,
+    'ViZDoom -all': 6,
 
     # Localizers
     'Retinotopy (MRI)': 6,
@@ -60,7 +64,7 @@ mri_task_n_repetitions : dict[str, int] = {
     'ARC': 5,
     'WCST': 7,
     'VCST': 0,
-    'Syllogism': 5
+    'syllogism': 0
 }
 
 # Specify here the scheduling priority of each game/task (relative to each other)
@@ -72,6 +76,7 @@ mri_task_priorities : dict[str, int] = {
     'AI GameStore -game8': 2,
     'Baba Is Auto -all': 2,
     'Rush Hour -all': 2,
+    'ViZDoom -all': 2,
 
     # Localizers
     'Retinotopy (MRI)': 1,
@@ -80,7 +85,7 @@ mri_task_priorities : dict[str, int] = {
     'ARC': 1,
     'WCST': 1,
     'VCST': 0,
-    'Syllogism': 1
+    'syllogism': 1
 }
 
 

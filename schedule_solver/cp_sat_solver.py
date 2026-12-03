@@ -49,11 +49,17 @@ def parse_args(argv=None):
     p.add_argument("--spec", type=Path, help="JSON file with what is already acquired and what is left")
     p.add_argument("--out-dir", type=Path, help="folder for the session files")
     p.add_argument("--name", default="sub-template", help="subject name in the session files")
+    p.add_argument("--modality", default="MRI", help="modality to use, can be MEG or MRI/fMRI (case insensitive)")
     return p.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
+    modality_arg = args.modality
+    if modality_arg.lower() in  ["mri", "fmri"]:
+        TYPE = "MRI"
+    elif modality_arg.lower() == "meg":
+        TYPE = "MEG"
     spec = read_spec(args.spec) if args.spec else None
     kind = spec["modality"] if spec else TYPE
     m = MODALITY[kind]
@@ -86,19 +92,21 @@ def main(argv=None):
 
     if kind == "MEG":
         task_sequence = schedule_to_tasks(sessions, m["task_dict"], "EyeTrack Calibration (MEG)", games_allowed_durations, )
-        out_dir = args.out_dir or Path(WRITE_PATH.format(TYPE=kind))
-        print(out_dir)
-        if WRITEOUT:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            extra = {}
-            if first_session > 1:
-                if "first_session" in inspect.signature(export_task_sequence).parameters:
-                    extra["first_session"] = first_session
-                else:
-                    print(f"Warning: export_task_sequence() has no first_session option yet, so the "
-                          f"files are numbered from session 1 instead of {first_session}.")
-            export_task_sequence(task_sequence, str(out_dir) + "/", args.name, **extra)
-
+        
+    else:
+        task_sequence = schedule_to_tasks(sessions, m["task_dict"], "EyeTrack Calibration (MRI)", games_allowed_durations, )
+    out_dir = args.out_dir or Path(WRITE_PATH.format(TYPE=kind))
+    print(out_dir)
+    if WRITEOUT:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        extra = {}
+        if first_session > 1:
+            if "first_session" in inspect.signature(export_task_sequence).parameters:
+                extra["first_session"] = first_session
+            else:
+                print(f"Warning: export_task_sequence() has no first_session option yet, so the "
+                        f"files are numbered from session 1 instead of {first_session}.")
+        export_task_sequence(task_sequence, str(out_dir) + "/", args.name, **extra)
 
 if __name__ == "__main__":
     try:
