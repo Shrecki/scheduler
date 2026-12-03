@@ -15,7 +15,7 @@ tasks_mri_dict = {t.label: t for t in tasks_mri}
 #print(tasks_meg_dict)
 
 # Here define tasks of interest
-retained_meg_tasks = ['AI GameStore', 'Baba Is Auto', 'ViZDoom', 'Rush Hour', 'MEG-left-right', 'MEG-button-press', 'MEG-theory-of-mind', 'MEG-visual-search', 'MEG-verbal-working-memory', 'MEG-Reading-Sentences', 'MEG-eye-movements', 'MEG-Mental-Rotation', 'MEG-Intuitive-Physics', 'MEG-movie', 'MEG-ARC', 'MEG-VCS', 'MEG-WCS','MEG-retinotopy', 'EyeTrack Calibration (MEG)', 'Multi-Task Battery: set_a_meg', 'MEG-freeviewing']
+retained_meg_tasks = ['AI GameStore', 'Baba Is Auto', 'ViZDoom', 'Rush Hour', 'MEG-left-right', 'MEG-button-press', 'MEG-theory-of-mind', 'MEG-visual-search', 'MEG-verbal-working-memory', 'MEG-Reading-Sentences', 'MEG-eye-movements', 'MEG-Mental-Rotation', 'MEG-Intuitive-Physics', 'MEG-movie', 'MEG-ARC', 'MEG-VCS', 'MEG-WCS','MEG-retinotopy', 'EyeTrack Calibration (MEG)', 'Multi-Task Battery: set_a_meg', 'MEG-freeviewing', 'ViZDoom']
 
 retained_mri_tasks = ['ARC', 'VCST', 'WCST', 'ViZDoom','Multi-Task Battery: set_a', 'Retinotopy (MRI)', 'AI GameStore','Baba Is Auto', 'Rush Hour', 'EyeTrack Calibration (MRI)', 'syllogism', 'ViZDoom']
 
@@ -61,10 +61,10 @@ mri_task_n_repetitions : dict[str, int] = {
     'Retinotopy (MRI)': 6,
     'Multi-Task Battery: set_a': 8,
     # Tasks
-    'ARC': 5,
-    'WCST': 7,
-    'VCST': 0,
-    'syllogism': 0
+    'ARC': 6,
+    'WCST': 6,
+    'VCST': 6,
+    'syllogism': 6
 }
 
 # Specify here the scheduling priority of each game/task (relative to each other)
@@ -97,8 +97,9 @@ meg_task_n_repetitions : dict[str, int] = {
     'AI GameStore -game4': 3,
     'AI GameStore -game7': 3,
     'AI GameStore -game8': 3,
-    'Baba Is Auto -all': 10,
-    'Rush Hour -all': 10,
+    'Baba Is Auto -all': 3,
+    'Rush Hour -all': 9,
+    'ViZDoom -all': 6,
 
     # Localizers
     'MEG-left-right -(defaults)': 0,
@@ -132,6 +133,7 @@ meg_task_priorities : dict[str, int] = {
     'AI GameStore -game8': 2,
     'Baba Is Auto -all': 2,
     'Rush Hour -all': 2,
+    'ViZDoom -all': 2,
 
     # Localizers
     'MEG-left-right -(defaults)': 1,
