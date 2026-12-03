@@ -291,7 +291,7 @@ def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[
         n_calib_per_session (int, optional): Maximum number of eyetracker calibrations per session, the opening one included. Defaults to 5.
         calib_time_spacing (int, optional): Ideally, the time from the end of one eyetracker calibration to the start of the next, in seconds. Defaults to 20*60.
         calib_duration (int, optional): The duration of an eyetracking episode, in seconds. Defaults to 2*60.
-        mandatory_min_repetitions_per_session (dict[str,int], optional): a dictionary, indicating specific tasks where a set minimum number of repetitions for each session is desired. Use it if you want to have e.g. a specific localizer always present in all sessions. The task's total in tasks_repetitions must then be at least this minimum times n_sessions. Name each task with its level/option (e.g. 'MEG-retinotopy -(defaults)'); case and extra spaces don't matter. Defaults to {}.
+        mandatory_min_repetitions_per_session (dict[str,int], optional): a dictionary, indicating specific tasks where a set minimum number of repetitions for each session is desired. Use it if you want to have e.g. a specific localizer always present in all sessions. The task's total in tasks_repetitions must then be at least this minimum times n_sessions. Name each task with its level/option (e.g. 'MEG-retinotopy -(defaults)'); case and extra spaces don't matter. For a game, the minimum counts all its entries of the same level (the curriculum up to its first '-': 'AI GameStore -game1' and 'AI GameStore -game1-GMPD3-ABXY-nav' are both game1). Defaults to {}.
         is_mri (bool, optional): a boolean indicating whether the modality is MRI or not. If MRI, after every task not exempt from fieldmaps, a fieldmap block is appended. Defaults to False.
         fmap_duration (int, optional): the duration, in seconds, of a single fieldmap block. Defaults to 30.
         exempt_from_fmap (list[str] | None, optional): a list of task keys for which a fieldmap block should NOT BE added. Defaults to None.
@@ -302,7 +302,7 @@ def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[
         after_calibration (list[str] | None, optional): tasks whose blocks should start as soon as possible after a calibration ends, e.g. ['MEG-eye-movements']. Names match like keep_apart (task key or base task). The opening calibration counts. Defaults to None.
         after_calibration_weight (float, optional): minutes of calibration drift the solver accepts per minute an after_calibration block starts after the previous calibration ended. Defaults to 1.0.
         max_overshoot (int, optional): how far, in seconds, a session may go over time_budget_per_session to avoid ending under it, when the remaining blocks can't all fit anyway. 0 brings back the strict cap. Defaults to 5*60.
-        max_per_session (list[tuple[str, int]] | None, optional): hard limit on how many blocks of a task one session may hold, e.g. [('Rush Hour -all', 2), ('MEG-eye-movements', 2)]. Each level/option is limited separately and must be named with its level/option; case and extra spaces don't matter. Blocks that can't fit under the limits stay unscheduled and are reported. Defaults to None.
+        max_per_session (list[tuple[str, int]] | None, optional): hard limit on how many blocks of a task one session may hold, e.g. [('Rush Hour -all', 2), ('MEG-eye-movements', 2)]. Each level/option is limited separately and must be named with its level/option; case and extra spaces don't matter. For a game, the limit counts all its entries of the same level (the curriculum up to its first '-'), like the minimum. Blocks that can't fit under the limits stay unscheduled and are reported. Defaults to None.
         seed (int, optional): Random seed to use. Defaults to 0.
  
     Returns:
@@ -317,30 +317,50 @@ def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[
            for a, d in tasks_individual_durations.items()}
     n = dict(tasks_repetitions)
     prio = tasks_priorities
-    # Per-session minimum and maximum, by exact task (level/option included), any case.
-    must = resolve_tasks(mandatory_min_repetitions_per_session, list(n),
-                         "the minimum repetitions per session")
-    cap = resolve_tasks(max_per_session or [], list(n), "the maximum repetitions per session")
-    for what, d in (("minimum", must), ("maximum", cap)):
+    games = [t for t in task_type if task_type[t] == Category.VIDEO_GAME]
+    # Per-session minimum and maximum, named by exact task (level/option included), any case.
+    # They count per group: for a game, all its entries of the same level (the curriculum up
+    # to its first '-': 'AI GameStore -game1' and 'AI GameStore -game1-GMPD3-ABXY-nav' are
+    # both game1); any other task counts on its own.
+    def limit_group(a):
+        if a in games:
+            task_, _, variant = a.partition(" -")
+            return (task_, variant.split("-")[0])
+        return a
+    members = {}
+    for a in n:
+        members.setdefault(limit_group(a), []).append(a)
+    gname = lambda g: g if isinstance(g, str) else f"{g[0]} -{g[1]}"
+    gn = lambda g: sum(n[a] for a in members[g])
+    must_k = resolve_tasks(mandatory_min_repetitions_per_session, list(n),
+                           "the minimum repetitions per session")
+    cap_k = resolve_tasks(max_per_session or [], list(n), "the maximum repetitions per session")
+    gmin, gmax = {}, {}
+    for what, d, g_d in (("minimum", must_k, gmin), ("maximum", cap_k, gmax)):
         bad = [f"{a}: {v!r}" for a, v in d.items()
                if not isinstance(v, int) or isinstance(v, bool) or v < 0]
         if bad:
             raise SpecError(f"The {what} repetitions per session must be whole numbers, 0 or "
                             f"more: {', '.join(bad)}.")
-    clash = [f"{a} (minimum {must[a]}, maximum {cap[a]})" for a in must if must[a] > cap.get(a, must[a])]
+        for a, v in d.items():
+            if g_d.get(limit_group(a), v) != v:
+                raise SpecError(f"The {what} repetitions per session give different values to entries "
+                                f"of the same game level ({gname(limit_group(a))}): {', '.join(f'{x}: {d[x]}' for x in members[limit_group(a)] if x in d)}. "
+                                f"They count together; give the level one value.")
+            g_d[limit_group(a)] = v
+    clash = [f"{gname(g)} (minimum {gmin[g]}, maximum {gmax[g]})" for g in gmin if gmin[g] > gmax.get(g, gmin[g])]
     if clash:
         raise SpecError(f"These tasks have a per-session minimum above their maximum: {', '.join(clash)}.")
     T, S, c = time_budget_per_session, calib_time_spacing, calib_duration
     K = min(T // S, n_calib_per_session)                   # calibrations, opening included
     B = T - c * K                                          # time left for blocks
-    games = [t for t in task_type if task_type[t] == Category.VIDEO_GAME]
     base = min((prio[a] for a in n if a not in games), default=min(prio.values()))
-    short_ = [f"{a} ({n[a]} repetitions, but {k} per session x {n_sessions} sessions = {k * n_sessions})"
-              for a, k in must.items() if n[a] < k * n_sessions]
+    short_ = [f"{gname(g)} ({gn(g)} repetitions, but {k} per session x {n_sessions} sessions = {k * n_sessions})"
+              for g, k in gmin.items() if gn(g) < k * n_sessions]
     if short_:
         raise SpecError("These tasks don't have enough repetitions for their per-session minimum: "
                         + ", ".join(short_) + ". Add repetitions or lower the minimum.")
-    over = {a: n[a] - cap[a] * n_sessions for a in cap if n[a] > cap[a] * n_sessions}
+    over = {gname(g): gn(g) - gmax[g] * n_sessions for g in gmax if gn(g) > gmax[g] * n_sessions}
     if over:
         print(f"Note: with their per-session maximum, these blocks can't all fit in {n_sessions} "
               f"sessions and will stay unscheduled: {over}")
@@ -395,17 +415,28 @@ def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[
         aim = min(T - min(surplus, 0), T + max_overshoot) if over_ok else T
         Bs = aim - c * K                                       # block time aimed for
         ceiling = T + max_overshoot - c * K if over_ok else Bs  # block time never exceeded
-        left = lambda a: n[a] - used[a] - blocks[a] - must.get(a, 0) * later
+        own_left = lambda a: n[a] - used[a] - blocks[a]
+        group_left = lambda g: sum(own_left(x) for x in members[g]) - gmin.get(g, 0) * later
+        left = lambda a: min(own_left(a), group_left(limit_group(a)))   # keeps later sessions' minimums
         free = lambda: Bs - sum(dur[a] * k for a, k in blocks.items())
+        must = Counter()                                       # this session's minimum blocks:
+        for g, m in gmin.items():                              # from the group's entries with
+            for _ in range(m):                                 # the most repetitions left
+                cands = [x for x in members[g] if n[x] - used[x] - must[x] > 0]
+                if cands:
+                    must[max(cands, key=lambda x: (n[x] - used[x] - must[x], x))] += 1
         # share[a]: blocks a should get this session. Games: what their own timeline says
         # is due (0 if ahead). Other tasks: remaining blocks spread over the sessions left.
-        share = {a: min(cap.get(a, math.inf), max(must.get(a, 0),
+        share = {a: min(gmax.get(limit_group(a), math.inf), max(must.get(a, 0),
                         max(0, game_target(a, len(sessions)) - used[a]) if a in games
                         else math.ceil((n[a] - used[a]) / (later + 1)))) for a in n}
 
         def add(delta, limit=None):
             trial = blocks + delta
-            if all(left(a) >= k and trial[a] <= cap.get(a, math.inf) for a, k in delta.items()) \
+            gs = {limit_group(a) for a in delta}
+            if all(own_left(a) >= k for a, k in delta.items()) \
+                    and all(sum(delta[x] for x in members[g]) <= group_left(g)
+                            and sum(trial[x] for x in members[g]) <= gmax.get(g, math.inf) for g in gs) \
                     and orderable(trial, label) \
                     and sum(dur[a] * k for a, k in trial.items()) <= (Bs if limit is None else limit):
                 blocks.update(delta)

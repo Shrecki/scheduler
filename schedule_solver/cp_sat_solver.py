@@ -34,13 +34,14 @@ TYPE = "MEG"                  # modality when no --spec file is given
 WRITEOUT = True
 WRITE_PATH = "/home/guibertf/DBP/DBP_Welcome/DBP_sessionTemplate/{TYPE}/"
 
+
 MODALITY = {
     "MEG": dict(repetitions=meg_task_n_repetitions, priorities=meg_task_priorities,
                 options=task_options_meg, task_dict=tasks_meg_dict,
-                min_per_session={'MEG-eye-movements': 1}, max_per_session=[], is_mri=False),
+                min_per_session={'MEG-eye-movements': 1}, max_per_session=[("AI GameStore -game1", 1), ("AI GameStore -game4", 1), ("AI GameStore -game7", 1), ("AI GameStore -game8", 1), ("Baba is Auto -all", 1)], is_mri=False),
     "MRI": dict(repetitions=mri_task_n_repetitions, priorities=mri_task_priorities,
                 options=task_options_mri, task_dict=tasks_mri_dict,
-                min_per_session={}, max_per_session=[], is_mri=True),
+                min_per_session={}, max_per_session=[("AI GameStore -game1", 1), ("AI GameStore -game4", 1), ("AI GameStore -game7", 1), ("AI GameStore -game8", 1), ("Baba is Auto -all", 1)], is_mri=True),
 }
 
 
