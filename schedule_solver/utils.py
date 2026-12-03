@@ -162,11 +162,38 @@ def _run_value(task, n):
     return value if not isinstance(spec, tuple) or value in choices else None
 
 
+def _default(task, name):
+    """The task's default value of a parameter (the first of its choices)."""
+    if hasattr(task, "defaults"):
+        return task.defaults()[name]
+    spec = task.params[name]
+    return spec[0] if isinstance(spec, tuple) else spec
+
+
+def _curriculum(task, level):
+    """The curriculum a game plays for a scheduled level ("game4"), in the form of the task's default:
+    with the default 'game1-GMPD3-ABXY-nav', level game4 plays 'game4-GMPD3-ABXY-nav' (same suffix)
+    and level game1 the default itself. Returns (curriculum, suffix missing for that level or None):
+    when the task has no level+suffix curriculum, the plain level is played."""
+    spec = task.params["curriculum"]
+    choices = [c for c in (spec if isinstance(spec, tuple) else (spec,)) if isinstance(c, str)]
+    default = _default(task, "curriculum")
+    # the default's level is the longest known name it starts with, followed by "-": the rest is its suffix
+    level_of_default = max((c for c in choices + [level] if default.startswith(c + "-")), key=len, default="")
+    suffix = default[len(level_of_default):] if level_of_default else ""
+    if not suffix:
+        return level, None
+    if level + suffix in choices:
+        return level + suffix, None
+    return level, suffix
+
+
 def schedule_to_tasks(sessions, task_dict, calib_label, games_allowed_durations, keep_fieldmaps=False, run_count=None):
     """Turn each session's sequence of keys into Runs of the tasks in task_dict. A game plays the
-    curriculum its variant names ("-game1": game1, configs/curricula/<backend>/game1.json; no variant:
-    the task's default) for its duration in games_allowed_durations. "CAL" is task_dict[calib_label];
-    fieldmaps are dropped, or kept as Run(None, variant="fmap").
+    curriculum its variant names, in the form of the task's default curriculum: with the default
+    'game1-GMPD3-ABXY-nav', "-game4" plays 'game4-GMPD3-ABXY-nav' and "-game1" the default itself (no
+    override); no variant: the task's default. It plays for its duration in games_allowed_durations.
+    "CAL" is task_dict[calib_label]; fieldmaps are dropped, or kept as Run(None, variant="fmap").
 
     run_count: optional, from rules.number_runs; run_count[s][i] is the run number of sessions[s][0][i].
     A task that has a "run" parameter gets its number in that Run's own params, in the form its choices
@@ -205,7 +232,7 @@ def schedule_to_tasks(sessions, task_dict, calib_label, games_allowed_durations,
               f"{spec}, so all its runs keep their default. Add the missing numbers to its run "
               f"choices in task_definitions.py to number them.")
 
-    out = []
+    out, no_suffix = [], {}                              # (label, level) -> suffix it lacks
     for s, (seq, _total) in enumerate(sessions):
         runs_ = []
         for i, key in enumerate(seq):
@@ -218,13 +245,19 @@ def schedule_to_tasks(sessions, task_dict, calib_label, games_allowed_durations,
             if (s, i) in run_value and task.label not in refused:
                 params["run"] = run_value[s, i]
             if "curriculum" in task.params:            # a game (GymTask), not its script line
-                curriculum = variant.removeprefix("-")
-                if curriculum:
-                    params["curriculum"] = curriculum
+                level = variant.removeprefix("-")
+                if level:
+                    curriculum, missing = _curriculum(task, level)
+                    if missing:
+                        no_suffix[task.label, level] = missing
+                    if curriculum != _default(task, "curriculum"):    # params: only what differs
+                        params["curriculum"] = curriculum
                 runs_.append(Run(task, params, games_allowed_durations[task.label], variant))
             else:
                 runs_.append(Run(task, params, variant=variant))
         out.append(runs_)
+    for (label, level), suffix in sorted(no_suffix.items()):
+        print(f"Warning: {label} has no '{level}{suffix}' curriculum, so its {level} runs play '{level}'.")
     return out
 
  

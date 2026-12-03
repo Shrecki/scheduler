@@ -12,7 +12,7 @@ tasks_mri_dict = {t.label: t for t in tasks_mri}
 
 #print(tasks_meg_dict)
 
-print(tasks_meg_dict)
+#print(tasks_meg_dict)
 
 # Here define tasks of interest
 retained_meg_tasks = ['AI GameStore', 'Baba Is Auto', 'ViZDoom', 'Rush Hour', 'MEG-left-right', 'MEG-button-press', 'MEG-theory-of-mind', 'MEG-visual-search', 'MEG-verbal-working-memory', 'MEG-Reading-Sentences', 'MEG-eye-movements', 'MEG-Mental-Rotation', 'MEG-Intuitive-Physics', 'MEG-movie', 'MEG-ARC', 'MEG-VCS', 'MEG-WCS','MEG-retinotopy', 'EyeTrack Calibration (MEG)', 'Multi-Task Battery: set_a_meg', 'MEG-freeviewing']

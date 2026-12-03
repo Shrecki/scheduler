@@ -18,9 +18,10 @@ A flag shown without "(default ...)" has Go's zero value: off, 0, or empty. The 
 (SITE_FLAGS: display, TTL device and codes, photodiode, keys, screen geometry) are not offered: they
 belong in the program's config file (goxpyriment's site.toml), as DBP_MEG's command_line_args.txt says.
 
-A block passes only the flags it changes (as -name=value), so that defaults the program takes from
-elsewhere still apply (goxpyriment's TOML config file sets any flag not on the command line; the card
-shows the program's built-in defaults). The subject flag (FILLED: goxpyriment's -s) is not a
+A block passes only the flags that differ from the program's own defaults (as -name=value; a default
+set by with_defaults is passed), so that defaults the program takes from elsewhere still apply
+(goxpyriment's TOML config file sets any flag not on the command line; the card shows the program's
+built-in defaults). The subject flag (FILLED: goxpyriment's -s) is not a
 parameter: it gets the session's subject, in letters and digits (sub-07: 07), which also keeps
 goxpyriment from opening its setup dialog.
 
@@ -29,7 +30,10 @@ A program's -rig and -controls, as for DBP_MTB: drop-downs of JSON files, not te
   another; always given, as a file (-rig <file>: in a session script, the session's is "$RIG"'s). No
   `rigs`: not offered, the program keeps its config file's.
 - -controls: None (not given: the program's own controls), or one of controls/*.json, in the folder
-  above bin/ (-controls=<that file>).
+  above bin/ (-controls=<that file>): the program's own files, named after it whatever the case,
+  separators and a leading MEG (MEG-ARC: arc_GMPD3.json, GMPD3-ARC.json), then the shared ones,
+  named after no program (gamepad-GMPD3.json). Other programs' files are not offered, so that
+  with_defaults(..., controls="*GMPD3*") gives each its own.
 
 What the program's source folder (`sources`/<program>/) adds:
 - Runs: a program with a -run flag whose folder has numbered run files (stimuli/arc_stimuli_run2.csv: 2)
@@ -53,7 +57,7 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from .go_adapter.go_lengths import LENGTHS, protocol_s, run_files, rows
 from model.tasks import SESSION_RIG, Category, Task
@@ -86,6 +90,7 @@ ARITHMETIC = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.m
 class GoTask(Task):
     """One program: its path, then its subject flag and the flags a block changes."""
     subject_flag: str = ""      # the flag that gets the session's subject ("s"), if it has one
+    builtin: dict = field(default_factory=dict)     # the program's own default of each flag (with_defaults' aside)
 
     def in_project(self, argv: list[str]) -> list[str]:
         """A compiled program: run as it is, in its folder, never by uv (whatever Python environment
@@ -114,7 +119,7 @@ class GoTask(Task):
                 continue
             if value == NEXT:
                 value = self.run_number(context["before"])
-            elif value == default:                  # only what the block changes
+            elif value == self.builtin.get(name, default):      # only what differs from the program's own
                 continue
             elif name == "controls" and self.choices("controls"):     # a file of controls/
                 value = Path(self.project) / CONTROLS / f"{value}.json"
@@ -137,7 +142,7 @@ def go_to_task(bin_dir: Path | str, names: list[str] | None = None, category: Ca
     default protocol's length (table-driven programs); else `duration_s`. `hidden`:
     the flags not offered, as names or patterns ("ttl-*"); the program keeps its defaults for them.
     `rigs`: fmri-gym's rig files, a -rig's choices (none: -rig is not offered); a -controls' choices are
-    None and the files of controls/ above bin/ (see the top of this file).
+    None, the program's files of controls/ above bin/ and the shared ones (see the top of this file).
     """
     bin_dir = Path(bin_dir).expanduser()
     if not bin_dir.is_dir():
@@ -148,6 +153,8 @@ def go_to_task(bin_dir: Path | str, names: list[str] | None = None, category: Ca
     else:
         programs = sorted(p for p in bin_dir.iterdir() if p.is_file() and os.access(p, os.X_OK))
     controls = sorted((p.stem for p in (bin_dir.parent / CONTROLS).glob("*.json")), key=str.lower)
+    everyone = [p.name for p in bin_dir.iterdir() if p.is_file() and os.access(p, os.X_OK)]
+    owners = {stem: _owner(stem, everyone) for stem in controls}
     tasks: list[Task] = []
     for program in programs:
         if not (program.is_file() and os.access(program, os.X_OK)):
@@ -169,8 +176,9 @@ def go_to_task(bin_dir: Path | str, names: list[str] | None = None, category: Ca
                 params["rig"] = (SESSION_RIG, *rigs)
             else:
                 del params["rig"]
-        if "controls" in params:
-            params["controls"] = (None, *controls)
+        if "controls" in params:                # its own files, then the shared ones
+            params["controls"] = (None, *(c for c in controls if owners[c] == program.name),
+                                  *(c for c in controls if owners[c] is None))
         runs = run_files(folder)
         if runs and type(params.get("run")) is int:
             params["run"] = (NEXT, *runs)
@@ -183,10 +191,25 @@ def go_to_task(bin_dir: Path | str, names: list[str] | None = None, category: Ca
         protocol = _protocols(folder / "protocols", params) if folder else None
         run_s = (durations or {}).get(key) or length or protocol or duration_s
         tasks.append(GoTask(key, program.name, category, (str(program),), params, duration_s=run_s + startup_s,
-                            project=bin_dir.parent, subject_flag=subject))
+                            project=bin_dir.parent, subject_flag=subject,
+                            builtin={n: v[0] if isinstance(v, tuple) else v for n, v in params.items()}))
     if not tasks:
         print(f"go programs: none to offer in {bin_dir}", file=sys.stderr)
     return tasks
+
+
+def _words(name: str) -> tuple[str, ...]:
+    """A name's words in lower case, a leading MEG left out: "MEG-ARC", "arc_GMPD3": ("arc",), ("arc", "gmpd3")."""
+    words = tuple(re.findall(r"[a-z0-9]+", name.lower()))
+    return words[1:] if words[:1] == ("meg",) else words
+
+
+def _owner(stem: str, programs: list[str]) -> str | None:
+    """The program a controls file is named after: the one whose words it holds, in a row (the most
+    words, if several do: Retinotopy-multifocal's, not MEG-retinotopy's); None: a shared file."""
+    words = _words(stem)
+    held = [p for p in programs if (w := _words(p)) and any(words[i:i + len(w)] == w for i in range(len(words)))]
+    return max(held, key=lambda p: len(_words(p)), default=None)
 
 
 def _usage(program: Path, folder: Path) -> str | None:

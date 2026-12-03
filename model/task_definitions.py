@@ -55,8 +55,8 @@ COG_TASKS_MRI: list[Task] = with_recording(with_defaults(dbp_fmri_to_task(DBP_FM
                                              length="MAX_RUN_DURATION + FINAL_FIXATION + RUN_FEEDBACK_DURATION"),
                                              input="gamepad", controls="*-GMPD3*"), EYES)
 
-COG_TASKS_MEG: list[Task] = with_recording(go_to_task(DBP_MEG_PATH / "bin", ["MEG-Reading-Sentences", "MEG-ARC", "MEG-Intuitive-Physics", "MEG-Mental-Rotation", "MEG-spatial-working-memory", "MEG-VCS", "MEG-verbal-working-memory", "MEG-visual-search", "MEG-WCS", "MEG-theory-of-mind"],
-                                        category=Category.COGNITIVE_TASK_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), EYES)
+COG_TASKS_MEG: list[Task] = with_recording(with_defaults(go_to_task(DBP_MEG_PATH / "bin", ["MEG-Reading-Sentences", "MEG-ARC", "MEG-Intuitive-Physics", "MEG-Mental-Rotation", "MEG-spatial-working-memory", "MEG-VCS", "MEG-verbal-working-memory", "MEG-visual-search", "MEG-WCS", "MEG-theory-of-mind"],
+                                        category=Category.COGNITIVE_TASK_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), controls="*-GMPD3*"), EYES)
 
 MOVIE_MEG: list[Task] = with_recording(go_to_task(DBP_MEG_PATH / "bin", ["MEG-movie"],
                                         category=Category.MOVIE_WATCHING, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), EYES)
@@ -64,8 +64,8 @@ MOVIE_MEG: list[Task] = with_recording(go_to_task(DBP_MEG_PATH / "bin", ["MEG-mo
 COG_TASKS: list[Task] = COG_TASKS_MRI + COG_TASKS_MEG
 
 
-LOCALIZERS_MEG: list[Task] = with_recording(go_to_task(DBP_MEG_PATH / "bin", ["MEG-eye-movements", "MEG-left-right", "MEG-retinotopy", "MEG-motor-localizer", "MEG-localizer", "MEG-localizer2", "MEG-localizer3","Retinotopy-multifocal", "MEG-left-right", "MEG-button-press", "MEG-freeviewing"],
-                                        category=Category.LOCALIZER_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), EYES)
+LOCALIZERS_MEG: list[Task] = with_recording(with_defaults(go_to_task(DBP_MEG_PATH / "bin", ["MEG-eye-movements", "MEG-left-right", "MEG-retinotopy", "MEG-motor-localizer", "MEG-localizer", "MEG-localizer2", "MEG-localizer3","Retinotopy-multifocal", "MEG-left-right", "MEG-button-press", "MEG-freeviewing"],
+                                        category=Category.LOCALIZER_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), controls="*-GMPD3*"), EYES)
 
 LOCALIZERS_MEG = LOCALIZERS_MEG + with_recording(with_defaults(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MEG, rigs=RIGS), controls="mtb-GMPD3-ABXY*"), EYES)
 LOCALIZERS_MRI: list[Task] =  with_recording(with_defaults(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MRI, rigs=RIGS), controls="mtb-GMPD3-ABXY*"), EYES)
