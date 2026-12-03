@@ -1,50 +1,109 @@
-from .utils import get_task_durations_and_budgets,compute_and_print_time_shares, print_schedule, schedule_to_tasks, print_task_sequence
-from .rules import schedule
+"""Plan the MEG or MRI sessions.
+
+    python -m schedule_solver.cp_sat_solver                       # whole study, defaults below
+    python -m schedule_solver.cp_sat_solver --spec progress.json --out-dir /some/dir --name sub-01
+
+--spec      JSON file with what is already acquired and what is left (see progress.py). It also
+            sets the modality and can override the session count, session length and the
+            per-session minimum/maximum repetitions.
+--out-dir   where to write the session files (default: the template folder of the modality).
+--name      subject name used in the session files (default: sub-template).
+"""
+import argparse
+import inspect
+import sys
+from pathlib import Path
+
+from .utils import get_task_durations_and_budgets, compute_and_print_time_shares, print_schedule, schedule_to_tasks, print_task_sequence
+from .rules import schedule, SpecError
+from .progress import read_spec, apply_spec, print_plan
 from .task_specs import meg_task_n_repetitions, meg_task_priorities, games_allowed_durations, retained_levels, task_options_meg, tasks_meg_dict
 from .task_specs import mri_task_n_repetitions, mri_task_priorities, games_allowed_durations, retained_levels, task_options_mri, tasks_mri_dict
 from adapters.fmri_gym import SessionScripts
 from model import task_definitions as td
 from model.session import Session
-from pathlib import Path
 from .utils import print_task_sequence, export_task_sequence
 
+# Defaults, used when no --spec file is given (or for the fields it leaves out)
+SESSION_BUDGET = 105*60       # 105 minutes per session (1h45)
+N_SESSIONS = 6                # the number of planned sessions to reach our objective
+CALIBRATION_TIME = 2*60       # We allow up to two minutes for a given calibration before giving up and proceeding
+CALIBRATION_SPACING = 20*60   # We space our calibrations every 20 minutes
+TYPE = "MEG"                  # modality when no --spec file is given
+WRITEOUT = True
+WRITE_PATH = "/home/guibertf/DBP/DBP_Welcome/DBP_sessionTemplate/{TYPE}/"
+
+MODALITY = {
+    "MEG": dict(repetitions=meg_task_n_repetitions, priorities=meg_task_priorities,
+                options=task_options_meg, task_dict=tasks_meg_dict,
+                min_per_session={'MEG-eye-movements': 1}, max_per_session=[], is_mri=False),
+    "MRI": dict(repetitions=mri_task_n_repetitions, priorities=mri_task_priorities,
+                options=task_options_mri, task_dict=tasks_mri_dict,
+                min_per_session={}, max_per_session=[], is_mri=True),
+}
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(prog="python -m schedule_solver.cp_sat_solver",
+                                description="Plan the MEG or MRI sessions.")
+    p.add_argument("--spec", type=Path, help="JSON file with what is already acquired and what is left")
+    p.add_argument("--out-dir", type=Path, help="folder for the session files")
+    p.add_argument("--name", default="sub-template", help="subject name in the session files")
+    return p.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    spec = read_spec(args.spec) if args.spec else None
+    kind = spec["modality"] if spec else TYPE
+    m = MODALITY[kind]
+    session_budget, n_sessions = SESSION_BUDGET, N_SESSIONS
+    repetitions, min_per_session, max_per_session = m["repetitions"], m["min_per_session"], m["max_per_session"]
+    first_session, planned = 1, N_SESSIONS
+
+    target_budget, durations, types = get_task_durations_and_budgets(
+        retained_levels, m["options"], m["priorities"], repetitions, games_allowed_durations, m["task_dict"])
+    if spec:
+        plan = apply_spec(spec, durations, repetitions, n_sessions, session_budget,
+                          min_per_session, max_per_session)
+        print_plan(plan, durations, source=str(args.spec))
+        session_budget, n_sessions = plan.session_budget, plan.remaining_sessions
+        repetitions, min_per_session, max_per_session = plan.repetitions, plan.min_per_session, plan.max_per_session
+        first_session, planned = plan.first_session, plan.planned_sessions
+        target_budget = {k: durations[k] * repetitions[k] for k in repetitions}   # what's left
+
+    compute_and_print_time_shares(session_budget, n_sessions, CALIBRATION_TIME, target_budget, repetitions, types)
+    # Schedule according to all specs the sessions
+    sessions, remaining = schedule(durations, repetitions, m["priorities"], types, n_sessions=n_sessions,
+                                   time_budget_per_session=session_budget, n_calib_per_session=5,
+                                   calib_time_spacing=CALIBRATION_SPACING,
+                                   mandatory_min_repetitions_per_session=min_per_session,
+                                   max_per_session=max_per_session, is_mri=m["is_mri"], exempt_from_fmap=[])
+    if first_session > 1:
+        print(f"\n(The sessions below are sessions {first_session} to "
+              f"{first_session + len(sessions) - 1} of {planned}: 'Session 1' is session {first_session}.)")
+    print_schedule(sessions, durations)
+
+    if kind == "MEG":
+        task_sequence = schedule_to_tasks(sessions, m["task_dict"], "EyeTrack Calibration (MEG)", games_allowed_durations, )
+        out_dir = args.out_dir or Path(WRITE_PATH.format(TYPE=kind))
+        print(out_dir)
+        if WRITEOUT:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            extra = {}
+            if first_session > 1:
+                if "first_session" in inspect.signature(export_task_sequence).parameters:
+                    extra["first_session"] = first_session
+                else:
+                    print(f"Warning: export_task_sequence() has no first_session option yet, so the "
+                          f"files are numbered from session 1 instead of {first_session}.")
+            export_task_sequence(task_sequence, str(out_dir) + "/", args.name, **extra)
+
+
 if __name__ == "__main__":
-    session_budget = 105*60 # 105 minutes per session (1h45)
-    n_sessions = 6 # the number of planned sessions to reach our objective
-    calibration_time = 2*60 # We allow up to two minutes for a given calibration before giving up and proceeding
-    calibration_spacing = 20*60 # We space our calibrations every 20 minutes
-    TYPE = "MEG" #
-    n_sessions = 6
-    
-    writeout = True
-    writePath = f"/home/guibertf/DBP/DBP_Welcome/DBP_sessionTemplate/{TYPE}/"
-    
-    if TYPE == "MRI":
-        mri_task_target_budget, mri_task_individual_durations, mri_task_types = get_task_durations_and_budgets(retained_levels, task_options_mri, mri_task_priorities, mri_task_n_repetitions, games_allowed_durations,tasks_mri_dict)
-    
-        compute_and_print_time_shares(session_budget, n_sessions, calibration_time, mri_task_target_budget, mri_task_n_repetitions,mri_task_types)
-            
-        # Schedule according to all specs the sessions
-        sessions, remaining = schedule(mri_task_individual_durations, mri_task_n_repetitions, mri_task_priorities,mri_task_types, n_sessions = n_sessions, time_budget_per_session=session_budget, n_calib_per_session=5, calib_time_spacing = calibration_spacing, mandatory_min_repetitions_per_session={}, is_mri=True, exempt_from_fmap=[])
-        print_schedule(sessions, mri_task_individual_durations)    
-    elif TYPE == "MEG":
-        meg_task_target_budget, meg_task_individual_durations, meg_task_types = get_task_durations_and_budgets(retained_levels, task_options_meg, meg_task_priorities, meg_task_n_repetitions, games_allowed_durations,tasks_meg_dict)
-
-        n_sessions = 6
-        compute_and_print_time_shares(session_budget, n_sessions, calibration_time, meg_task_target_budget, meg_task_n_repetitions,meg_task_types)
-            
-        # Schedule according to all specs the sessions
-        sessions, remaining = schedule(meg_task_individual_durations, meg_task_n_repetitions, meg_task_priorities,meg_task_types, n_sessions = n_sessions, time_budget_per_session=session_budget, n_calib_per_session=5, calib_time_spacing = calibration_spacing, mandatory_min_repetitions_per_session={'MEG-eye-movements': 1}, is_mri=False, exempt_from_fmap=[])
-
-
-        print_schedule(sessions, meg_task_individual_durations)    
-        task_sequence = schedule_to_tasks(sessions, tasks_meg_dict, "EyeTrack Calibration (MEG)", games_allowed_durations, )
-        
-        #export(task_sequence, path, subject="sub-01", ses=1, durations=None)
-        #print(len(task_sequence))
-        print(writePath)
-
-        if writeout:
-            export_task_sequence(task_sequence, writePath, "sub-template")
-        #print_task_sequence(task_sequence)
-        
+    try:
+        main()
+    except SpecError as e:
+        print(f"\nERROR: {e}\n\nNothing was scheduled or written. Fix the above and run again.",
+              file=sys.stderr)
+        sys.exit(1)

@@ -1,3 +1,4 @@
+import difflib
 import math
 import random
 from collections import Counter
@@ -7,6 +8,55 @@ import numpy as np
 from ortools.sat.python import cp_model
 from model.task_definitions import TASKS
 from model.tasks import Category
+
+
+#############
+# TASK NAMES
+#############
+
+class SpecError(ValueError):
+    """A problem with the schedule specification, explained in plain words. The command-line
+    program prints it as an error message and stops, instead of showing a traceback."""
+
+
+def _norm(s):
+    return " ".join(str(s).split()).casefold()
+
+
+def _base(key):
+    return key.partition(" -")[0]
+
+
+def resolve_tasks(values, keys, what):
+    """Map task names as a person wrote them to task keys, ignoring case and extra spaces.
+
+    values: {name: value} or a list of (name, value) pairs. A task that has levels/options
+    must be named with its level/option (e.g. 'AI GameStore -game1'); naming only the task
+    ('AI GameStore') is refused, with the names to use instead. A task without levels/options
+    can be named on its own. All problems are reported together in one SpecError."""
+    pairs = list(values.items()) if isinstance(values, dict) else list(values)
+    by_norm = {_norm(k): k for k in keys}
+    out, origin, problems, unknown = {}, {}, [], False
+    for name, v in pairs:
+        key = by_norm.get(_norm(name))
+        if key is None:
+            variants = [k for k in keys if _norm(_base(k)) == _norm(name)]
+            if variants:
+                problems.append(f"'{name}' has levels/options, so we don't know which one you "
+                                f"mean. Please write one of: {', '.join(repr(k) for k in variants)}.")
+            else:
+                close = difflib.get_close_matches(_norm(name), list(by_norm), n=3, cutoff=0.6)
+                problems.append(f"'{name}' is not a known task." + (
+                    f" Did you mean {' or '.join(repr(by_norm[c]) for c in close)}?" if close else ""))
+                unknown = True
+        elif key in out:
+            problems.append(f"'{name}' and '{origin[key]}' both mean '{key}'; please give it once.")
+        else:
+            out[key], origin[key] = v, name
+    if problems:
+        raise SpecError(f"In {what}:\n  - " + "\n  - ".join(problems) + (
+            f"\n  Known tasks: {', '.join(repr(k) for k in keys)}." if unknown else ""))
+    return out
 
 
 #############
@@ -62,7 +112,7 @@ def place_calibrations(order, dur, calib, every, max_calib):
     return seq
  
  
-def best_order(blocks, dur, session_budget, task_type, pairs, firsts, n, S, K, rng, apart=(), pair_min=2, repeat_min=1.0, calib=120, spread_w=0.25, after_cal=(), after_w=1.0, min_cal=0, time_limit=2.0):
+def best_order(blocks, dur, session_budget, task_type, pairs, firsts, n, S, K, rng, apart=(), pair_min=2, repeat_min=1.0, calib=120, spread_w=0.25, after_cal=(), after_w=1.0, time_limit=2.0):
     """CP-SAT: order the chosen blocks and place the K-1 non-opening calibrations.
     Returns the sequence ('CAL' = calibration), or None if no solution was found."""
     names, N = sorted(+blocks), sum(blocks.values())
@@ -82,7 +132,6 @@ def best_order(blocks, dur, session_budget, task_type, pairs, firsts, n, S, K, r
         for p in P[:-1]:
             m.add_bool_or([~z[p, a], ~z[p + 1, a]])              # (H3) no repeat
     m.add(sum(e.values()) <= K - 1)                              # (H4) CAL budget
-    m.add(sum(e.values()) >= min(min_cal, N - 1))                #  (all K when asked)
     for group in apart:                                          # (H5) keep_apart:
         members = [a for a in names if a in group]               #  at most one group
         if len(members) > 1:                                     #  block in any two
@@ -120,7 +169,7 @@ def best_order(blocks, dur, session_budget, task_type, pairs, firsts, n, S, K, r
                     m.add(sh >= gap - (start[q] - start[p])).only_enforce_if([z[p, a], z[q, a]])
                     spread.append(sh)
  
-    for cat in sorted({task_type[a] for a in names} - {Category.VIDEO_GAME}, key=str):  # (a)
+    for cat in {task_type[a] for a in names} - {Category.VIDEO_GAME}:   # (a)
         u = [sum(z[p, a] for a in names if task_type[a] == cat) for p in P]
         for p in P[:-1]:
             s = m.new_bool_var("")
@@ -158,20 +207,18 @@ def best_order(blocks, dur, session_budget, task_type, pairs, firsts, n, S, K, r
     return seq
  
  
-def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[str,int], tasks_priorities: dict[str, int], task_type: dict[str,Category], n_sessions: int=6, time_budget_per_session: int=105*60, n_calib_per_session: int=5, calib_time_spacing:int=20*60, calib_duration: int=2*60, mandatory_min_repetitions_per_session: dict[str,int]={}, is_mri: bool=False, fmap_duration: int=30, exempt_from_fmap: list[str]|None=None, new_task_blocks: int=1, keep_apart: list[list[str]]|None=None, repeat_pair_min: float=1.0, spread_weight: float=0.25, after_calibration: list[str]|None=None, after_calibration_weight: float=1.0, max_overshoot: int=5*60, fillers: list[str]|None=None, seed=0):
+def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[str,int], tasks_priorities: dict[str, int], task_type: dict[str,Category], n_sessions: int=6, time_budget_per_session: int=105*60, n_calib_per_session: int=5, calib_time_spacing:int=20*60, calib_duration: int=2*60, mandatory_min_repetitions_per_session: dict[str,int]={}, is_mri: bool=False, fmap_duration: int=30, exempt_from_fmap: list[str]|None=None, new_task_blocks: int=1, keep_apart: list[list[str]]|None=None, repeat_pair_min: float=1.0, spread_weight: float=0.25, after_calibration: list[str]|None=None, after_calibration_weight: float=1.0, max_overshoot: int=5*60, max_per_session: list[tuple[str, int]]|None=None, seed=0):
     """
     Given task and session specifications, design a schedule to best satisfy all constraints.
  
     Conceptually, the algorithm maintains queues per each specified task, with associated priorities.
     Each session reserves time for K = min(floor(T / calib_time_spacing), n_calib_per_session)
     calibrations (the opening one included), leaving B = T - K * calib_duration for blocks.
-    T is a floor: every session lasts at least T (calibrations included) and at most
-    T + max_overshoot, so the study gets at least n_sessions * T. Each session aims at T, or at
-    an even share of what is left when that is more; once nothing more fits under the aim, it
-    adds the smallest block that crosses it. When the requested repetitions can't fill every
-    session to T, extra blocks of the filler tasks are added (default: the video games),
-    keeping the fillers' requested proportions; they are reported as "Added ...". Every
-    session uses all K calibrations, which the block budget counts on.
+    When the remaining blocks can't all fit at T per session, sessions end at or a bit above T
+    rather than under, so the study total reaches n_sessions * T: each session aims at T (plus
+    what earlier sessions fell short), and when the next block doesn't fit, it adds the smallest
+    block that crosses the aim, never going beyond T + max_overshoot. When everything fits, the
+    strict cap at T stays.
     Block durations include their fieldmap when is_mri.
     While scheduling the Nth session, it chooses blocks according to a weighted fair queueing scheme:
     - pacing: each video game follows its own timeline, floor(n * (s + 1) / n_sessions + phase)
@@ -187,15 +234,15 @@ def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[
       all, when nothing else fits (each game key, e.g. 'AI GameStore -game1', counts as its
       own game). Games enter and grow 1 block at a time, any other new task enters
       with new_task_blocks (1 when that doesn't fit). Once 2 video games are in the session,
-      games lose their priority edge. A block is accepted only if the blocks still fit B and
+      games lose their priority edge. A block is accepted only if its task stays within its
+      max_per_session limit (hard), the blocks still fit B and
       can still be ordered with no task twice in a row and no keep_apart group neighbours.
     Once the blocks are chosen, CP-SAT orders them and places the K - 1 remaining calibrations:
     - hard: every block placed exactly once, one block per position (no overlap, no gap)
     - hard: no task twice in a row (calibrations don't break a repeat)
     - hard: no two blocks of the same keep_apart group next to each other (calibrations don't
       separate them either); the block choice above already guarantees this is possible
-    - hard: exactly K - 1 calibrations besides the opening one (fewer only if there are fewer
-      block boundaries), so the session lasts its block time plus K calibrations
+    - hard: at most K - 1 calibrations besides the opening one (so the session fits its block time plus K calibrations)
     - soft: each calibration window (end of one calibration to start of the next) close to
       calib_time_spacing; the last window only penalised if too long
     - soft: no two neighbouring blocks of the same category, video games exempt (calibrations
@@ -219,22 +266,22 @@ def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[
         tasks_priorities (dict[str, int]): a dictionary mapping each task to a priority to be chosen (higher number is higher priority). Only breaks ties in the fair queueing.
         task_type (dict[str, Category]): a dictionary, mapping each task to a task Category type. Categories are balanced against each other in every session; Category.VIDEO_GAME tasks get the 2-games seed and are kept from repeating within a session.
         n_sessions (int, optional): Number of sessions to schedule. Defaults to 6.
-        time_budget_per_session (int, optional): The minimum session length, in seconds, calibrations included: sessions may exceed it by up to max_overshoot but never end under it. For a 10-hour study over 6 sessions, use 100*60. Defaults to 105*60 seconds.
+        time_budget_per_session (int, optional): The desired session length, given in seconds. Defaults to 105*60 seconds.
         n_calib_per_session (int, optional): Maximum number of eyetracker calibrations per session, the opening one included. Defaults to 5.
         calib_time_spacing (int, optional): Ideally, the time from the end of one eyetracker calibration to the start of the next, in seconds. Defaults to 20*60.
         calib_duration (int, optional): The duration of an eyetracking episode, in seconds. Defaults to 2*60.
-        mandatory_min_repetitions_per_session (dict[str,int], optional): a dictionary, indicating specific tasks where a set minimum number of repetitions for each session is desired. Use it if you want to have e.g. a specific localizer always present in all sessions. The task's total in tasks_repetitions must then be at least this minimum times n_sessions. Defaults to {}.
+        mandatory_min_repetitions_per_session (dict[str,int], optional): a dictionary, indicating specific tasks where a set minimum number of repetitions for each session is desired. Use it if you want to have e.g. a specific localizer always present in all sessions. The task's total in tasks_repetitions must then be at least this minimum times n_sessions. Name each task with its level/option (e.g. 'MEG-retinotopy -(defaults)'); case and extra spaces don't matter. Defaults to {}.
         is_mri (bool, optional): a boolean indicating whether the modality is MRI or not. If MRI, after every task not exempt from fieldmaps, a fieldmap block is appended. Defaults to False.
         fmap_duration (int, optional): the duration, in seconds, of a single fieldmap block. Defaults to 30.
         exempt_from_fmap (list[str] | None, optional): a list of task keys for which a fieldmap block should NOT BE added. Defaults to None.
         new_task_blocks (int, optional): how many blocks a non-game task gets when it first enters a session. 1 gives the most varied sessions; 2 brings back pairs of each task. Defaults to 1.
-        keep_apart (list[list[str]] | None, optional): groups of tasks that must never be next to each other, e.g. [['MEG-retinotopy', 'MEG-freeviewing']] for visually tiring tasks. A name matches the task key itself or its base task, so 'MEG-retinotopy' covers all its options. A task can be in only one group. Defaults to None.
+        keep_apart (list[list[str]] | None, optional): groups of tasks that must never be next to each other, e.g. [['MEG-retinotopy', 'MEG-freeviewing']] for visually tiring tasks. A name matches the task key itself or its base task, so 'MEG-retinotopy' covers all its options; case and extra spaces don't matter. A task can be in only one group. Defaults to None.
         repeat_pair_min (float, optional): how many minutes of calibration drift the solver accepts, per earlier time, to avoid putting two tasks next to each other again (scaled by how often they would meet by chance). Raise it for more varied orders across sessions; 0 turns it off. Defaults to 1.0.
         spread_weight (float, optional): minutes of calibration drift the solver accepts per minute two blocks of the same task start closer than an even spread through the session. Raise it to push repeats further apart; 0 turns it off. Defaults to 0.25.
         after_calibration (list[str] | None, optional): tasks whose blocks should start as soon as possible after a calibration ends, e.g. ['MEG-eye-movements']. Names match like keep_apart (task key or base task). The opening calibration counts. Defaults to None.
         after_calibration_weight (float, optional): minutes of calibration drift the solver accepts per minute an after_calibration block starts after the previous calibration ended. Defaults to 1.0.
-        max_overshoot (int, optional): how far, in seconds, a session may go over time_budget_per_session. Defaults to 5*60.
-        fillers (list[str] | None, optional): tasks that may get blocks beyond their requested repetitions when those can't fill every session to time_budget_per_session. Names match like keep_apart. None means the video games; [] means never add blocks (sessions may then end under). Defaults to None.
+        max_overshoot (int, optional): how far, in seconds, a session may go over time_budget_per_session to avoid ending under it, when the remaining blocks can't all fit anyway. 0 brings back the strict cap. Defaults to 5*60.
+        max_per_session (list[tuple[str, int]] | None, optional): hard limit on how many blocks of a task one session may hold, e.g. [('Rush Hour -all', 2), ('MEG-eye-movements', 2)]. Each level/option is limited separately and must be named with its level/option; case and extra spaces don't matter. Blocks that can't fit under the limits stay unscheduled and are reported. Defaults to None.
         seed (int, optional): Random seed to use. Defaults to 0.
  
     Returns:
@@ -249,36 +296,56 @@ def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[
            for a, d in tasks_individual_durations.items()}
     n = dict(tasks_repetitions)
     prio = tasks_priorities
-    must = mandatory_min_repetitions_per_session
+    # Per-session minimum and maximum, by exact task (level/option included), any case.
+    must = resolve_tasks(mandatory_min_repetitions_per_session, list(n),
+                         "the minimum repetitions per session")
+    cap = resolve_tasks(max_per_session or [], list(n), "the maximum repetitions per session")
+    for what, d in (("minimum", must), ("maximum", cap)):
+        bad = [f"{a}: {v!r}" for a, v in d.items()
+               if not isinstance(v, int) or isinstance(v, bool) or v < 0]
+        if bad:
+            raise SpecError(f"The {what} repetitions per session must be whole numbers, 0 or "
+                            f"more: {', '.join(bad)}.")
+    clash = [f"{a} (minimum {must[a]}, maximum {cap[a]})" for a in must if must[a] > cap.get(a, must[a])]
+    if clash:
+        raise SpecError(f"These tasks have a per-session minimum above their maximum: {', '.join(clash)}.")
     T, S, c = time_budget_per_session, calib_time_spacing, calib_duration
     K = min(T // S, n_calib_per_session)                   # calibrations, opening included
     B = T - c * K                                          # time left for blocks
     games = [t for t in task_type if task_type[t] == Category.VIDEO_GAME]
     base = min((prio[a] for a in n if a not in games), default=min(prio.values()))
-    for a, k in must.items():
-        if n[a] < k * n_sessions:
-            raise ValueError(f"{a}: {n[a]} repetitions < {k} per session x {n_sessions} sessions.")
+    short_ = [f"{a} ({n[a]} repetitions, but {k} per session x {n_sessions} sessions = {k * n_sessions})"
+              for a, k in must.items() if n[a] < k * n_sessions]
+    if short_:
+        raise SpecError("These tasks don't have enough repetitions for their per-session minimum: "
+                        + ", ".join(short_) + ". Add repetitions or lower the minimum.")
+    over = {a: n[a] - cap[a] * n_sessions for a in cap if n[a] > cap[a] * n_sessions}
+    if over:
+        print(f"Note: with their per-session maximum, these blocks can't all fit in {n_sessions} "
+              f"sessions and will stay unscheduled: {over}")
     est = math.ceil(sum(n[a] * dur[a] for a in n) / B)
     if est != n_sessions:
         print(f"Note: all repetitions need about {est} sessions; scheduling {n_sessions}.")
     m_ = min(est, n_sessions)
     if len(games) >= 2 and sum(min(n[a], m_) for a in games) < 2 * m_:
         print("Warning: the game queues can't give 2 different games to every session.")
+    # keep_apart / after_calibration: a name matches a task key or its base task (so
+    # 'MEG-retinotopy' covers all its options), ignoring case and extra spaces.
+    matches = lambda a, g: _norm(g) in (_norm(a), _norm(_base(a)))
     group_of = {}                                          # keep_apart: task -> its group label
     for i, names in enumerate(keep_apart or []):
-        matches = lambda a, g: a == g or a.partition(" -")[0] == g
         unknown = [g for g in names if not any(matches(a, g) for a in n)]
         if unknown:
             print(f"Note: keep_apart names that match no task to schedule: {unknown}")
         for a in n:
             if any(matches(a, g) for g in names):
                 if a in group_of:
-                    raise ValueError(f"{a} is in more than one keep_apart group.")
+                    raise SpecError(f"{a} is in more than one keep_apart group; put it in one only.")
                 group_of[a] = ("keep_apart", i)
     label = lambda a: group_of.get(a, a)
     names_ = after_calibration or []                       # after_calibration: same matching
-    after_cal = {a for a in n if any(a == g or a.partition(" -")[0] == g for g in names_)}
-    unknown = [g for g in names_ if not any(a == g or a.partition(" -")[0] == g for a in n)]
+    after_cal = {a for a in n if any(matches(a, g) for g in names_)}
+    unknown = [g for g in names_ if not any(matches(a, g) for a in n)]
     if unknown:
         print(f"Note: after_calibration names that match no task to schedule: {unknown}")
     apart = [{a for a, g in group_of.items() if g == ("keep_apart", i)}
@@ -293,49 +360,32 @@ def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[
         rng.shuffle(same)
         phase.update({a: (i + 0.5) / len(same) for i, a in enumerate(same)})
     game_target = lambda a, s: min(n[a], math.floor(n[a] * (s + 1) / n_sessions + phase[a]))
-    # Fillers may get blocks beyond their requested repetitions so that every session reaches
-    # T (default: the video games). Each extra block goes to the filler whose count would grow
-    # least relative to what was requested, so the fillers keep their proportions.
-    n0 = dict(n)
-    fill_pool = [a for a in n if n0[a] > 0 and (a in games if fillers is None else
-                 any(a == g or a.partition(" -")[0] == g for g in fillers))]
-    added = Counter()
-
-    def top_up(need):
-        while need > 0 and fill_pool:
-            a = min(fill_pool, key=lambda a: ((n[a] + 1) / n0[a], -prio[a], a))
-            n[a] += 1
-            added[a] += 1
-            need -= dur[a]
-
     used, pairs, firsts, sessions, warned = Counter(), Counter(), Counter(), [], False
+    surplus = 0                                            # earlier sessions' total - T, summed
 
-    while len(sessions) < n_sessions:
+    while len(sessions) < n_sessions and any(used[a] < n[a] for a in n):
         blocks = Counter()
         later = n_sessions - len(sessions) - 1                 # sessions after this one
-        # T is a floor. What's left (blocks + K calibrations per session) must give every
-        # remaining session at least T; if not, add filler blocks. Aim at T, or at an even
-        # share of what's left when that's more; once nothing more fits under the aim, the
-        # smallest block that crosses it is added, never going beyond T + max_overshoot.
-        rest = lambda: sum((n[a] - used[a]) * dur[a] for a in n) + (later + 1) * c * K
-        if rest() < (later + 1) * T:
-            top_up((later + 1) * T - rest())
-        if not any(used[a] < n[a] for a in n):
-            break
-        aim = min(max(T, math.ceil(rest() / (later + 1))), T + max_overshoot)
+        # When the remaining blocks can't all fit at T per session anyway, end at or a bit
+        # above T rather than under: aim at T (plus whatever earlier sessions fell short),
+        # and if the next block doesn't fit, go over by the smallest block that does, never
+        # beyond T + max_overshoot. Otherwise keep the strict cap at T.
+        over_ok = sum((n[a] - used[a]) * dur[a] for a in n) > (later + 1) * B
+        aim = min(T - min(surplus, 0), T + max_overshoot) if over_ok else T
         Bs = aim - c * K                                       # block time aimed for
-        ceiling = T + max_overshoot - c * K                    # block time never exceeded
+        ceiling = T + max_overshoot - c * K if over_ok else Bs  # block time never exceeded
         left = lambda a: n[a] - used[a] - blocks[a] - must.get(a, 0) * later
         free = lambda: Bs - sum(dur[a] * k for a, k in blocks.items())
         # share[a]: blocks a should get this session. Games: what their own timeline says
         # is due (0 if ahead). Other tasks: remaining blocks spread over the sessions left.
-        share = {a: max(must.get(a, 0),
+        share = {a: min(cap.get(a, math.inf), max(must.get(a, 0),
                         max(0, game_target(a, len(sessions)) - used[a]) if a in games
-                        else math.ceil((n[a] - used[a]) / (later + 1))) for a in n}
- 
+                        else math.ceil((n[a] - used[a]) / (later + 1)))) for a in n}
+
         def add(delta, limit=None):
             trial = blocks + delta
-            if all(left(a) >= k for a, k in delta.items()) and orderable(trial, label) \
+            if all(left(a) >= k and trial[a] <= cap.get(a, math.inf) for a, k in delta.items()) \
+                    and orderable(trial, label) \
                     and sum(dur[a] * k for a, k in trial.items()) <= (Bs if limit is None else limit):
                 blocks.update(delta)
                 return True
@@ -351,7 +401,8 @@ def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[
             warned = True
         if not add(Counter(must) + Counter(seeds)) and not add(Counter(must)) \
                 and not add(Counter(must), ceiling):
-            raise ValueError("The mandatory blocks don't fit in one session.")
+            raise SpecError("The per-session minimum blocks don't fit in one session; lower the "
+                            "minimums or lengthen the session.")
  
         # 2. Fill by fair queueing. Tasks still below their share go first, ordered by
         #    category progress, then how much of their share is already in this session (new
@@ -385,34 +436,27 @@ def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[
                             for a, k in sorted(tries, key=lambda t: dur[t[0]] * t[1])):  # under:
                 break                                                          # smallest block
         if not blocks:
-            raise ValueError("A remaining block is longer than the session budget.")
+            raise SpecError("A remaining block is longer than the whole session; lengthen the session.")
  
         # 3. CP-SAT: order + calibrations (fallback: any valid order, nearest-edge CALs).
         seq = best_order(blocks, dur, time_budget_per_session, task_type, pairs, firsts, n, S, K, rng, apart,
                          repeat_min=repeat_pair_min, calib=c, spread_w=spread_weight,
-                         after_cal=after_cal, after_w=after_calibration_weight, min_cal=K - 1) \
+                         after_cal=after_cal, after_w=after_calibration_weight) \
             or place_calibrations(quick_order(blocks, label), dur, c, S, K)
         order = [a for a in seq if a != "CAL"]
         total = sum(dur[a] for a in order) + c * seq.count("CAL")
         seq = [x for a in seq for x in ([a, "fmap"] if a in dur and has_fmap(a) else [a])]
         sessions.append((seq, total))
+        surplus += total - T
         used += blocks
         firsts[order[0]] += 1
         pairs.update(zip(order, order[1:]))
     remaining = {a: n[a] - used[a] for a in n if used[a] < n[a]}
     if remaining:
         print(f"Unscheduled after {n_sessions} sessions: {remaining}")
-    hm = lambda s: f"{s // 3600}h{s % 3600 // 60:02d}m{s % 60:02d}s"
-    if added:
-        print(f"Added {sum(added.values())} blocks beyond the requested repetitions so every "
-              f"session reaches {T // 60} min: {dict(added)}")
-    short = [i + 1 for i, (_, t) in enumerate(sessions) if t < T]
-    if short or len(sessions) < n_sessions:
-        print(f"Warning: sessions {short} end under {T // 60} min"
-              + (f", and only {len(sessions)} of {n_sessions} sessions could be filled"
-                 if len(sessions) < n_sessions else "")
-              + ("; add repetitions or fillers" if not fill_pool else "") + ".")
-    got = sum(t for _, t in sessions)
-    print(f"Total: {hm(got)} for {hm(n_sessions * T)} asked ({(got - n_sessions * T) / 60:+.1f} min); "
-          f"sessions {min(t for _, t in sessions) / 60:.1f}-{max(t for _, t in sessions) / 60:.1f} min.")
+    got, asked = sum(t for _, t in sessions), n_sessions * T
+    print(f"Total: {got // 3600}h{got % 3600 // 60:02d} for {asked // 3600}h{asked % 3600 // 60:02d} "
+          f"asked ({(got - asked) / 60:+.1f} min)"
+          + ("; every block is scheduled, add repetitions to reach the asked total"
+             if got < asked and not remaining else "") + ".")
     return sessions, remaining

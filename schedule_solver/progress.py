@@ -1,0 +1,193 @@
+"""Read a JSON file describing an acquisition in progress (what is already acquired and what is
+left) and turn it into the inputs of the leftover schedule.
+
+Every field except "modality" is optional; a missing field keeps the program's default. A field
+that is given replaces the default entirely (e.g. "min_repetitions_per_session": {} means no
+minimum at all). Example, with all the fields:
+
+    {
+      "modality": "MEG",
+      "planned_sessions": 6,
+      "remaining_sessions": 3,
+      "session_max_duration_min": 105,
+      "min_repetitions_per_session": {"MEG-eye-movements": 1},
+      "max_repetitions_per_session": {"Rush Hour -all": 2, "Baba Is Auto -all": 2},
+      "acquired_hours": {"AI GameStore -game1": 0.5, "Rush Hour -all": 0.75}
+    }
+
+- modality: "meg", "mri" or "fmri" (any case). Picks the MEG or MRI task lists to work on.
+- planned_sessions: sessions in the whole study.
+- remaining_sessions: sessions still to schedule. They are numbered after the ones already
+  done: with 6 planned and 3 remaining, the new sessions are 4, 5 and 6.
+- session_max_duration_min: session length in minutes, calibrations included.
+- min_repetitions_per_session / max_repetitions_per_session: per task, the minimum / maximum
+  number of blocks in every remaining session.
+- acquired_hours: per task, the hours already recorded. For each task, the time still needed is
+  (requested repetitions x block length - acquired hours), turned back into repetitions and
+  rounded up, so the plan never comes out short.
+
+Task names ignore case and extra spaces, but a task that has levels/options must be named with
+its level/option ("AI GameStore -game1", "MEG-retinotopy -(defaults)"). Any problem is reported
+as a SpecError, which the command-line program prints as a plain error message.
+"""
+import difflib
+import json
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .rules import SpecError, resolve_tasks
+
+MODALITIES = {"meg": "MEG", "mri": "MRI", "fmri": "MRI"}
+FIELDS = ["modality", "planned_sessions", "remaining_sessions", "session_max_duration_min",
+          "min_repetitions_per_session", "max_repetitions_per_session", "acquired_hours"]
+ROUNDING_SLACK = 0.01   # up to 1% of a block is treated as rounding in the hours, not a block
+
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def read_spec(path):
+    """Load and check the JSON file. Returns the spec dict, with "modality" set to "MEG" or "MRI"."""
+    path = Path(path)
+    try:
+        text = path.read_text()
+    except OSError as e:
+        raise SpecError(f"Can't read the spec file '{path}': {e.strerror}.")
+    try:
+        spec = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise SpecError(f"'{path}' is not valid JSON: {e.msg} (line {e.lineno}, column {e.colno}).")
+    if not isinstance(spec, dict):
+        raise SpecError(f"'{path}' should contain one JSON object {{...}} with the fields: "
+                        f"{', '.join(FIELDS)}.")
+    problems = []
+    unknown = [f for f in spec if f not in FIELDS]
+    for f in unknown:
+        close = difflib.get_close_matches(f, FIELDS, n=1)
+        problems.append(f"Unknown field '{f}'." + (f" Did you mean '{close[0]}'?" if close else ""))
+    mod = spec.get("modality")
+    if mod is None:
+        problems.append('The "modality" field is missing; add "modality": "MEG" (or "MRI") at the top.')
+    elif str(mod).strip().casefold() not in MODALITIES:
+        problems.append(f'"modality" is {mod!r}; it must be "meg", "mri" or "fmri".')
+    else:
+        spec["modality"] = MODALITIES[str(mod).strip().casefold()]
+    if problems:
+        raise SpecError(f"In '{path}':\n  - " + "\n  - ".join(problems)
+                        + (f"\n  Allowed fields: {', '.join(FIELDS)}." if unknown else ""))
+    spec["_path"] = str(path)
+    return spec
+
+
+@dataclass
+class LeftoverPlan:
+    """What is left to schedule, after applying the spec to the program's defaults."""
+    modality: str
+    planned_sessions: int
+    remaining_sessions: int
+    first_session: int                         # number of the first session to schedule
+    session_budget: int                        # seconds, calibrations included
+    requested: dict                            # repetitions asked for the whole study
+    acquired_s: dict                           # seconds already recorded, per task
+    repetitions: dict                          # repetitions left to schedule
+    min_per_session: dict
+    max_per_session: list
+    notes: list = field(default_factory=list)
+
+
+def apply_spec(spec, durations, repetitions, n_sessions, session_budget,
+               min_per_session=None, max_per_session=None):
+    """Apply a spec from read_spec to the defaults. durations/repetitions are per task key."""
+    where = f"'{spec.get('_path', 'the spec')}'"
+    keys = list(repetitions)
+    problems = []
+
+    planned = spec.get("planned_sessions", n_sessions)
+    remaining = spec.get("remaining_sessions", planned)
+    if not isinstance(planned, int) or isinstance(planned, bool) or planned < 1:
+        problems.append(f'"planned_sessions" must be a whole number, 1 or more (got {planned!r}).')
+    if not isinstance(remaining, int) or isinstance(remaining, bool) or remaining < 1:
+        problems.append(f'"remaining_sessions" must be a whole number, 1 or more (got {remaining!r}).')
+    elif isinstance(planned, int) and remaining > planned:
+        problems.append(f'"remaining_sessions" ({remaining}) is more than "planned_sessions" ({planned}).')
+    budget = session_budget
+    if "session_max_duration_min" in spec:
+        v = spec["session_max_duration_min"]
+        if not _is_num(v) or v <= 0:
+            problems.append(f'"session_max_duration_min" must be a number of minutes above 0 (got {v!r}).')
+        else:
+            budget = round(v * 60)
+    for f in ("min_repetitions_per_session", "max_repetitions_per_session", "acquired_hours"):
+        if f in spec and not isinstance(spec[f], dict):
+            problems.append(f'"{f}" must be an object like {{"Task name": value, ...}}.')
+    if problems:
+        raise SpecError(f"In {where}:\n  - " + "\n  - ".join(problems))
+
+    mins = (resolve_tasks(spec["min_repetitions_per_session"], keys,
+                          f'"min_repetitions_per_session" of {where}')
+            if "min_repetitions_per_session" in spec else dict(min_per_session or {}))
+    maxs = (resolve_tasks(spec["max_repetitions_per_session"], keys,
+                          f'"max_repetitions_per_session" of {where}')
+            if "max_repetitions_per_session" in spec else dict(max_per_session or {}))
+    hours = resolve_tasks(spec.get("acquired_hours", {}), keys, f'"acquired_hours" of {where}')
+    for f, d, test, rule in (("min_repetitions_per_session", mins, lambda v: isinstance(v, int)
+                              and not isinstance(v, bool) and v >= 0, "whole numbers, 0 or more"),
+                             ("max_repetitions_per_session", maxs, lambda v: isinstance(v, int)
+                              and not isinstance(v, bool) and v >= 0, "whole numbers, 0 or more"),
+                             ("acquired_hours", hours, lambda v: _is_num(v) and v >= 0,
+                              "numbers of hours, 0 or more")):
+        bad = [f"{k}: {v!r}" for k, v in d.items() if not test(v)]
+        if bad:
+            problems.append(f'In "{f}", values must be {rule}: {", ".join(bad)}.')
+    clash = [f"{k} (minimum {mins[k]}, maximum {maxs[k]})" for k in mins if k in maxs and mins[k] > maxs[k]]
+    if clash:
+        problems.append(f"These tasks have a per-session minimum above their maximum: {', '.join(clash)}.")
+    if problems:
+        raise SpecError(f"In {where}:\n  - " + "\n  - ".join(problems))
+
+    acquired = {k: h * 3600 for k, h in hours.items()}
+    left, notes = {}, []
+    for k in keys:
+        need = repetitions[k] * durations[k] - acquired.get(k, 0)
+        left[k] = max(0, math.ceil(need / durations[k] - ROUNDING_SLACK))
+        if k in acquired and acquired[k] > repetitions[k] * durations[k] + ROUNDING_SLACK * durations[k]:
+            notes.append(f"{k}: {_hm(acquired[k])} acquired, more than the "
+                         f"{_hm(repetitions[k] * durations[k])} requested; nothing left to schedule.")
+    for k, m in mins.items():                  # never underplan: every session gets its minimum
+        if left[k] < m * remaining:
+            notes.append(f"{k}: raised from {left[k]} to {m * remaining} repetitions so each of the "
+                         f"{remaining} remaining sessions gets its minimum of {m}.")
+            left[k] = m * remaining
+    for k, m in maxs.items():
+        if left[k] > m * remaining:
+            notes.append(f"{k}: {left[k]} repetitions left, but at most {m} per session x {remaining} "
+                         f"sessions = {m * remaining}; {left[k] - m * remaining} will stay unscheduled.")
+    return LeftoverPlan(spec["modality"], planned, remaining, planned - remaining + 1, budget,
+                        dict(repetitions), acquired, left, mins, sorted(maxs.items()), notes)
+
+
+def _hm(seconds):
+    m = round(seconds / 60)
+    return f"{m // 60}h{m % 60:02d}m"
+
+
+def print_plan(plan, durations, source=""):
+    """Print what was acquired and what is left, per task."""
+    last = plan.first_session + plan.remaining_sessions - 1
+    print("===============")
+    print(f"ACQUISITION IN PROGRESS{f' ({source})' if source else ''} - {plan.modality}")
+    print("===============")
+    print(f"Sessions done: {plan.first_session - 1} of {plan.planned_sessions} | scheduling sessions "
+          f"{plan.first_session}-{last} | {plan.session_budget / 60:g} min per session")
+    rows = [k for k in plan.requested if plan.requested[k] or k in plan.acquired_s]
+    w = max((len(k) for k in rows), default=10) + 2
+    print(f"| {'task':<{w}}{'requested':>10}{'acquired':>10}{'left':>6}")
+    for k in rows:
+        acq = _hm(plan.acquired_s[k]) if k in plan.acquired_s else "-"
+        print(f"| {k:<{w}}{plan.requested[k]:>10}{acq:>10}{plan.repetitions[k]:>6}")
+    total = sum(plan.repetitions[k] * durations[k] for k in plan.repetitions)
+    print(f"| Left to schedule: {_hm(total)} of blocks over {plan.remaining_sessions} sessions")
+    for note in plan.notes:
+        print(f"Note: {note}")
