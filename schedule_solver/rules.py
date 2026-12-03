@@ -59,6 +59,27 @@ def resolve_tasks(values, keys, what):
     return out
 
 
+def number_runs(sessions, already=None):
+    """Run number of every item of every session: how many times that task has been presented,
+    counting across sessions in order and starting at 1.
+
+    Levels/options of a task share one count, since they are runs of the same program (e.g.
+    'AI GameStore -game1' and '-game4' both count as 'AI GameStore'). Calibrations count as
+    'CAL' and fieldmaps as 'fmap'. already: runs presented before these sessions, per task name
+    without level/option, so the numbering continues after them.
+
+    Returns runs, where runs[s][i] is the run number of sessions[s][0][i]."""
+    seen = Counter(already or {})
+    runs = []
+    for seq, _ in sessions:
+        row = []
+        for item in seq:
+            seen[_base(item)] += 1
+            row.append(seen[_base(item)])
+        runs.append(row)
+    return runs
+
+
 #############
 # RULES
 #############

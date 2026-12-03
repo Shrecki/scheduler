@@ -12,7 +12,8 @@ minimum at all). Example, with all the fields:
       "session_max_duration_min": 105,
       "min_repetitions_per_session": {"MEG-eye-movements": 1},
       "max_repetitions_per_session": {"Rush Hour -all": 2, "Baba Is Auto -all": 2},
-      "acquired_hours": {"AI GameStore -game1": 0.5, "Rush Hour -all": 0.75}
+      "acquired_hours": {"AI GameStore -game1": 0.5, "Rush Hour -all": 0.75},
+      "runs_done": {"MEG-ARC": 2}
     }
 
 - modality: "meg", "mri" or "fmri" (any case). Picks the MEG or MRI task lists to work on.
@@ -25,6 +26,13 @@ minimum at all). Example, with all the fields:
 - acquired_hours: per task, the hours already recorded. For each task, the time still needed is
   (requested repetitions x block length - acquired hours), turned back into repetitions and
   rounded up, so the plan never comes out short.
+- runs_done: per task, how many runs were already presented, so the run numbers of the new
+  sessions continue after them. Counted per task without level/option ("AI GameStore" covers
+  all its levels; a full name like "AI GameStore -game1" is added to its task's count).
+  "fmap" is accepted too. A task left out is estimated: blocks from acquired_hours (rounded up,
+  so no run number is reused), fieldmaps (MRI) as one per finished block that has one.
+  Calibrations always keep run "next" (they count up on their own), so they don't go here; a
+  calibration entry is ignored, with a note.
 
 Task names ignore case and extra spaces, but a task that has levels/options must be named with
 its level/option ("AI GameStore -game1", "MEG-retinotopy -(defaults)"). Any problem is reported
@@ -36,11 +44,15 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .rules import SpecError, resolve_tasks
+from collections import Counter
+
+from .rules import SpecError, resolve_tasks, _norm, _base
 
 MODALITIES = {"meg": "MEG", "mri": "MRI", "fmri": "MRI"}
 FIELDS = ["modality", "planned_sessions", "remaining_sessions", "session_max_duration_min",
-          "min_repetitions_per_session", "max_repetitions_per_session", "acquired_hours"]
+          "min_repetitions_per_session", "max_repetitions_per_session", "acquired_hours",
+          "runs_done"]
+CALIB_LABELS = {"MEG": "EyeTrack Calibration (MEG)", "MRI": "EyeTrack Calibration (MRI)"}
 ROUNDING_SLACK = 0.01   # up to 1% of a block is treated as rounding in the hours, not a block
 
 
@@ -95,6 +107,7 @@ class LeftoverPlan:
     min_per_session: dict
     max_per_session: list
     notes: list = field(default_factory=list)
+    runs_done: dict = field(default_factory=dict)  # given in the spec, per task without level/option
 
 
 def apply_spec(spec, durations, repetitions, n_sessions, session_budget,
@@ -119,7 +132,8 @@ def apply_spec(spec, durations, repetitions, n_sessions, session_budget,
             problems.append(f'"session_max_duration_min" must be a number of minutes above 0 (got {v!r}).')
         else:
             budget = round(v * 60)
-    for f in ("min_repetitions_per_session", "max_repetitions_per_session", "acquired_hours"):
+    for f in ("min_repetitions_per_session", "max_repetitions_per_session", "acquired_hours",
+              "runs_done"):
         if f in spec and not isinstance(spec[f], dict):
             problems.append(f'"{f}" must be an object like {{"Task name": value, ...}}.')
     if problems:
@@ -144,11 +158,15 @@ def apply_spec(spec, durations, repetitions, n_sessions, session_budget,
     clash = [f"{k} (minimum {mins[k]}, maximum {maxs[k]})" for k in mins if k in maxs and mins[k] > maxs[k]]
     if clash:
         problems.append(f"These tasks have a per-session minimum above their maximum: {', '.join(clash)}.")
+    runs_done, ignored = _resolve_run_counts(spec.get("runs_done", {}), keys, spec["modality"], problems)
     if problems:
         raise SpecError(f"In {where}:\n  - " + "\n  - ".join(problems))
 
     acquired = {k: h * 3600 for k, h in hours.items()}
     left, notes = {}, []
+    if ignored:
+        notes.append(f'"runs_done": {", ".join(repr(x) for x in ignored)} ignored; calibrations '
+                     f'always keep run "next".')
     for k in keys:
         need = repetitions[k] * durations[k] - acquired.get(k, 0)
         left[k] = max(0, math.ceil(need / durations[k] - ROUNDING_SLACK))
@@ -165,7 +183,67 @@ def apply_spec(spec, durations, repetitions, n_sessions, session_budget,
             notes.append(f"{k}: {left[k]} repetitions left, but at most {m} per session x {remaining} "
                          f"sessions = {m * remaining}; {left[k] - m * remaining} will stay unscheduled.")
     return LeftoverPlan(spec["modality"], planned, remaining, planned - remaining + 1, budget,
-                        dict(repetitions), acquired, left, mins, sorted(maxs.items()), notes)
+                        dict(repetitions), acquired, left, mins, sorted(maxs.items()), notes,
+                        runs_done)
+
+
+def _resolve_run_counts(values, keys, modality, problems):
+    """runs_done names -> run counters as number_runs keeps them (task without level/option,
+    'fmap'), any case. Full names with a level/option add up into their task's count.
+    Calibration names are returned apart, as ignored (calibrations keep run "next")."""
+    names = {_norm(_base(k)): _base(k) for k in keys}              # 'ai gamestore' -> 'AI GameStore'
+    names.update({_norm(k): _base(k) for k in keys})               # full names, any level/option
+    names.update({_norm(a): "CAL" for a in (CALIB_LABELS[modality], "calibration", "CAL")})
+    names.update({_norm(a): "fmap" for a in ("fmap", "fieldmap")})
+    shown = {_norm(x): x for x in [CALIB_LABELS[modality], "fmap"] + list(keys)
+             + [_base(k) for k in keys]}                           # names as written in the specs
+    out, bad, unknown, ignored = Counter(), [], [], []
+    for name, v in values.items():
+        target = names.get(_norm(name))
+        if target == "CAL":
+            ignored.append(name)
+        elif target is None:
+            close = difflib.get_close_matches(_norm(name), list(shown), n=2, cutoff=0.6)
+            unknown.append(f"'{name}'" + (f" (did you mean {' or '.join(repr(shown[c]) for c in close)}?)"
+                                         if close else ""))
+        elif not isinstance(v, int) or isinstance(v, bool) or v < 0:
+            bad.append(f"{name}: {v!r}")
+        else:
+            out[target] += v
+    if unknown:
+        problems.append(f'In "runs_done", these are not known tasks: {", ".join(unknown)}.')
+    if bad:
+        problems.append(f'In "runs_done", values must be whole numbers, 0 or more: {", ".join(bad)}.')
+    return dict(out), ignored
+
+
+def runs_already_done(plan, durations, calib_per_session, is_mri=False, exempt_from_fmap=()):
+    """Runs presented before the sessions to schedule, per task without level/option (the
+    'already' of rules.number_runs). Taken from "runs_done" where the spec gives it, otherwise
+    estimated: blocks from the acquired hours, rounded up so a run number is never reused;
+    fieldmaps (MRI) as one per finished block of a task that has one. Calibrations aren't
+    counted: they keep run "next" (calib_per_session is no longer used)."""
+    blocks_done = {k: max(0, math.ceil(s / durations[k] - ROUNDING_SLACK))
+                   for k, s in plan.acquired_s.items()}
+    done = Counter()
+    for k, b in blocks_done.items():
+        done[_base(k)] += b
+    if is_mri:
+        done["fmap"] = sum(b for k, b in blocks_done.items() if k not in set(exempt_from_fmap))
+    estimated = {t for t in done if t not in plan.runs_done}
+    for t, v in plan.runs_done.items():                            # given counts replace estimates
+        done[t] = v
+    return {t: v for t, v in done.items() if v}, estimated
+
+
+def print_runs_done(done, estimated, calib_label):
+    """Print where the run numbers of the new sessions start."""
+    if not done:
+        print("Run numbers start at 1 for every task.")
+        return
+    shown = lambda t: calib_label if t == "CAL" else t
+    print("Run numbers continue after: " + ", ".join(
+        f"{shown(t)} {v}{' (estimated)' if t in estimated else ''}" for t, v in sorted(done.items())))
 
 
 def _hm(seconds):

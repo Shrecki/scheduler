@@ -150,34 +150,81 @@ class Run:
     duration_s: float | None = None
     variant: str = ""
 
-def schedule_to_tasks(sessions, task_dict, calib_label, games_allowed_durations, keep_fieldmaps=False):
+def _run_value(task, n):
+    """Run number n in the form the task's "run" parameter takes: "03" if its choices are
+    zero-padded text (Multi-Task Battery), 3 if they are numbers. None if the task doesn't accept it."""
+    spec = task.params["run"]
+    choices = spec if isinstance(spec, tuple) else (spec,)
+    padded = next((c for c in choices if isinstance(c, str) and c.isdigit()), None)
+    value = f"{n:0{len(padded)}d}" if padded else n
+    if hasattr(task, "accepts"):
+        return value if task.accepts("run", value) else None
+    return value if not isinstance(spec, tuple) or value in choices else None
+
+
+def schedule_to_tasks(sessions, task_dict, calib_label, games_allowed_durations, keep_fieldmaps=False, run_count=None):
     """Turn each session's sequence of keys into Runs of the tasks in task_dict. A game plays the
     curriculum its variant names ("-game1": game1, configs/curricula/<backend>/game1.json; no variant:
     the task's default) for its duration in games_allowed_durations. "CAL" is task_dict[calib_label];
-    fieldmaps are dropped, or kept as Run(None, variant="fmap")."""
+    fieldmaps are dropped, or kept as Run(None, variant="fmap").
+
+    run_count: optional, from rules.number_runs; run_count[s][i] is the run number of sessions[s][0][i].
+    A task that has a "run" parameter gets its number in that Run's own params, in the form its choices
+    use (3, or "03"); the task's definition is never changed. Calibrations keep their default run
+    ("next"): they count up on their own. If some of a task's numbers are not among its run choices,
+    all its runs keep the default and a warning says so."""
     if calib_label not in task_dict:
         raise KeyError(f"Calibration task '{calib_label}' is not in task_dict")
+
+    def task_of(key):
+        if key == "CAL":
+            return task_dict[calib_label], ""
+        base, variant = parse_key(key)
+        if base not in task_dict:
+            raise KeyError(f"'{base}' (from '{key}') is not in task_dict")
+        return task_dict[base], variant
+
+    run_value, refused, highest = {}, set(), {}         # (s, i) -> value; tasks refusing a number
+    if run_count is not None:
+        for s, (seq, _total) in enumerate(sessions):
+            for i, key in enumerate(seq):                 # i counts fieldmaps too, like run_count
+                if key in ("fmap", "CAL"):                # calibrations keep run "next"
+                    continue
+                task, _ = task_of(key)
+                if "run" in task.params:
+                    n = run_count[s][i]
+                    highest[task.label] = max(highest.get(task.label, 0), n)
+                    value = _run_value(task, n)
+                    if value is None:
+                        refused.add(task.label)
+                    else:
+                        run_value[s, i] = value
+    for label in sorted(refused):
+        spec = task_dict[label].params["run"]
+        print(f"Warning: {label} needs run numbers up to {highest[label]}, but its run choices are "
+              f"{spec}, so all its runs keep their default. Add the missing numbers to its run "
+              f"choices in task_definitions.py to number them.")
+
     out = []
-    for seq, _ in sessions:
-        runs = []
-        for key in seq:
+    for s, (seq, _total) in enumerate(sessions):
+        runs_ = []
+        for i, key in enumerate(seq):
             if key == "fmap":
                 if keep_fieldmaps:
-                    runs.append(Run(None, variant="fmap"))
-            elif key == "CAL":
-                runs.append(Run(task_dict[calib_label]))
+                    runs_.append(Run(None, variant="fmap"))
+                continue
+            task, variant = task_of(key)
+            params = {}
+            if (s, i) in run_value and task.label not in refused:
+                params["run"] = run_value[s, i]
+            if "curriculum" in task.params:            # a game (GymTask), not its script line
+                curriculum = variant.removeprefix("-")
+                if curriculum:
+                    params["curriculum"] = curriculum
+                runs_.append(Run(task, params, games_allowed_durations[task.label], variant))
             else:
-                base, variant = parse_key(key)
-                if base not in task_dict:
-                    raise KeyError(f"'{base}' (from '{key}') is not in task_dict")
-                task = task_dict[base]
-                if "curriculum" in task.params:            # a game (GymTask), not its script line
-                    curriculum = variant.removeprefix("-")
-                    runs.append(Run(task, {"curriculum": curriculum} if curriculum else {},
-                                    games_allowed_durations[base], variant))
-                else:
-                    runs.append(Run(task, variant=variant))
-        out.append(runs)
+                runs_.append(Run(task, params, variant=variant))
+        out.append(runs_)
     return out
 
  
@@ -220,4 +267,3 @@ def export_task_sequence(task_sequences, folder, subject):
     """Each session's runs as a file pair of its own: <folder>/<subject>_ses-NN.json and .sh."""
     for ses, runs in enumerate(task_sequences, 1):
         print(export(runs, Path(folder) / f"{subject}_ses-{ses:02d}", subject, ses))
- 
