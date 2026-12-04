@@ -12,7 +12,7 @@ minimum at all). Example, with all the fields:
       "session_max_duration_min": 105,
       "min_repetitions_per_session": {"MEG-eye-movements": 1},
       "max_repetitions_per_session": {"Rush Hour -all": 2, "Baba Is Auto -all": 2},
-      "acquired_hours": {"AI GameStore -game1": 0.5, "Rush Hour -all": 0.75},
+      "acquired_minutes": {"AI GameStore -game1": 30, "Rush Hour -all": 45},
       "runs_done": {"MEG-ARC": 2}
     }
 
@@ -23,13 +23,13 @@ minimum at all). Example, with all the fields:
 - session_max_duration_min: session length in minutes, calibrations included.
 - min_repetitions_per_session / max_repetitions_per_session: per task, the minimum / maximum
   number of blocks in every remaining session.
-- acquired_hours: per task, the hours already recorded. For each task, the time still needed is
-  (requested repetitions x block length - acquired hours), turned back into repetitions and
+- acquired_minutes: per task, the minutes already recorded. For each task, the time still needed
+  is (requested repetitions x block length - acquired minutes), turned back into repetitions and
   rounded up, so the plan never comes out short.
 - runs_done: per task, how many runs were already presented, so the run numbers of the new
   sessions continue after them. Counted per task without level/option ("AI GameStore" covers
   all its levels; a full name like "AI GameStore -game1" is added to its task's count).
-  "fmap" is accepted too. A task left out is estimated: blocks from acquired_hours (rounded up,
+  "fmap" is accepted too. A task left out is estimated: blocks from acquired_minutes (rounded up,
   so no run number is reused), fieldmaps (MRI) as one per finished block that has one.
   Calibrations always keep run "next" (they count up on their own), so they don't go here; a
   calibration entry is ignored, with a note.
@@ -50,10 +50,10 @@ from .rules import SpecError, resolve_tasks, _norm, _base
 
 MODALITIES = {"meg": "MEG", "mri": "MRI", "fmri": "MRI"}
 FIELDS = ["modality", "planned_sessions", "remaining_sessions", "session_max_duration_min",
-          "min_repetitions_per_session", "max_repetitions_per_session", "acquired_hours",
+          "min_repetitions_per_session", "max_repetitions_per_session", "acquired_minutes",
           "runs_done"]
 CALIB_LABELS = {"MEG": "EyeTrack Calibration (MEG)", "MRI": "EyeTrack Calibration (MRI)"}
-ROUNDING_SLACK = 0.01   # up to 1% of a block is treated as rounding in the hours, not a block
+ROUNDING_SLACK = 0.01   # up to 1% of a block is treated as rounding in the minutes, not a block
 
 
 def _is_num(v):
@@ -132,7 +132,7 @@ def apply_spec(spec, durations, repetitions, n_sessions, session_budget,
             problems.append(f'"session_max_duration_min" must be a number of minutes above 0 (got {v!r}).')
         else:
             budget = round(v * 60)
-    for f in ("min_repetitions_per_session", "max_repetitions_per_session", "acquired_hours",
+    for f in ("min_repetitions_per_session", "max_repetitions_per_session", "acquired_minutes",
               "runs_done"):
         if f in spec and not isinstance(spec[f], dict):
             problems.append(f'"{f}" must be an object like {{"Task name": value, ...}}.')
@@ -145,13 +145,13 @@ def apply_spec(spec, durations, repetitions, n_sessions, session_budget,
     maxs = (resolve_tasks(spec["max_repetitions_per_session"], keys,
                           f'"max_repetitions_per_session" of {where}')
             if "max_repetitions_per_session" in spec else dict(max_per_session or {}))
-    hours = resolve_tasks(spec.get("acquired_hours", {}), keys, f'"acquired_hours" of {where}')
+    minutes = resolve_tasks(spec.get("acquired_minutes", {}), keys, f'"acquired_minutes" of {where}')
     for f, d, test, rule in (("min_repetitions_per_session", mins, lambda v: isinstance(v, int)
                               and not isinstance(v, bool) and v >= 0, "whole numbers, 0 or more"),
                              ("max_repetitions_per_session", maxs, lambda v: isinstance(v, int)
                               and not isinstance(v, bool) and v >= 0, "whole numbers, 0 or more"),
-                             ("acquired_hours", hours, lambda v: _is_num(v) and v >= 0,
-                              "numbers of hours, 0 or more")):
+                             ("acquired_minutes", minutes, lambda v: _is_num(v) and v >= 0,
+                              "numbers of minutes, 0 or more")):
         bad = [f"{k}: {v!r}" for k, v in d.items() if not test(v)]
         if bad:
             problems.append(f'In "{f}", values must be {rule}: {", ".join(bad)}.')
@@ -162,7 +162,7 @@ def apply_spec(spec, durations, repetitions, n_sessions, session_budget,
     if problems:
         raise SpecError(f"In {where}:\n  - " + "\n  - ".join(problems))
 
-    acquired = {k: h * 3600 for k, h in hours.items()}
+    acquired = {k: m * 60 for k, m in minutes.items()}
     left, notes = {}, []
     if ignored:
         notes.append(f'"runs_done": {", ".join(repr(x) for x in ignored)} ignored; calibrations '
@@ -171,8 +171,8 @@ def apply_spec(spec, durations, repetitions, n_sessions, session_budget,
         need = repetitions[k] * durations[k] - acquired.get(k, 0)
         left[k] = max(0, math.ceil(need / durations[k] - ROUNDING_SLACK))
         if k in acquired and acquired[k] > repetitions[k] * durations[k] + ROUNDING_SLACK * durations[k]:
-            notes.append(f"{k}: {_hm(acquired[k])} acquired, more than the "
-                         f"{_hm(repetitions[k] * durations[k])} requested; nothing left to schedule.")
+            notes.append(f"{k}: {_min(acquired[k])} acquired, more than the "
+                         f"{_min(repetitions[k] * durations[k])} requested; nothing left to schedule.")
     for k, m in mins.items():                  # never underplan: every session gets its minimum
         if left[k] < m * remaining:
             notes.append(f"{k}: raised from {left[k]} to {m * remaining} repetitions so each of the "
@@ -220,7 +220,7 @@ def _resolve_run_counts(values, keys, modality, problems):
 def runs_already_done(plan, durations, calib_per_session, is_mri=False, exempt_from_fmap=()):
     """Runs presented before the sessions to schedule, per task without level/option (the
     'already' of rules.number_runs). Taken from "runs_done" where the spec gives it, otherwise
-    estimated: blocks from the acquired hours, rounded up so a run number is never reused;
+    estimated: blocks from the acquired minutes, rounded up so a run number is never reused;
     fieldmaps (MRI) as one per finished block of a task that has one. Calibrations aren't
     counted: they keep run "next" (calib_per_session is no longer used)."""
     blocks_done = {k: max(0, math.ceil(s / durations[k] - ROUNDING_SLACK))
@@ -246,9 +246,8 @@ def print_runs_done(done, estimated, calib_label):
         f"{shown(t)} {v}{' (estimated)' if t in estimated else ''}" for t, v in sorted(done.items())))
 
 
-def _hm(seconds):
-    m = round(seconds / 60)
-    return f"{m // 60}h{m % 60:02d}m"
+def _min(seconds):
+    return f"{seconds / 60:.1f} min"
 
 
 def print_plan(plan, durations, source=""):
@@ -261,11 +260,11 @@ def print_plan(plan, durations, source=""):
           f"{plan.first_session}-{last} | {plan.session_budget / 60:g} min per session")
     rows = [k for k in plan.requested if plan.requested[k] or k in plan.acquired_s]
     w = max((len(k) for k in rows), default=10) + 2
-    print(f"| {'task':<{w}}{'requested':>10}{'acquired':>10}{'left':>6}")
+    print(f"| {'task':<{w}}{'requested':>10}{'acquired (min)':>16}{'left':>6}")
     for k in rows:
-        acq = _hm(plan.acquired_s[k]) if k in plan.acquired_s else "-"
-        print(f"| {k:<{w}}{plan.requested[k]:>10}{acq:>10}{plan.repetitions[k]:>6}")
+        acq = f"{plan.acquired_s[k] / 60:g}" if k in plan.acquired_s else "-"
+        print(f"| {k:<{w}}{plan.requested[k]:>10}{acq:>16}{plan.repetitions[k]:>6}")
     total = sum(plan.repetitions[k] * durations[k] for k in plan.repetitions)
-    print(f"| Left to schedule: {_hm(total)} of blocks over {plan.remaining_sessions} sessions")
+    print(f"| Left to schedule: {_min(total)} of blocks over {plan.remaining_sessions} sessions")
     for note in plan.notes:
         print(f"Note: {note}")
