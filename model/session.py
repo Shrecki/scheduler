@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .task_definitions import DEFAULT_RIG, RIGS, RIGS_DIR, get_task, tasks_for
 from .templates import Template, find_templates
-from .tasks import SESSION_RIG, Category, run_given
+from .tasks import NEXT, SESSION_RIG, Category, run_given
 
 MIN = 60_000
 
@@ -87,8 +87,8 @@ class Session:
         self.index = -1                 # the block playing, or played last
         self.farthest = -1              # the farthest block played: the timeline's progress
         self.queued: int | None = None  # the block to play next, if clicked (None: the one after `farthest`)
-        self.autoplay = True            # play the blocks one after the other; off: each when clicked
-        self.strict = True              # at the end time, stop the run playing; off: let it end by itself
+        self.autoplay = False            # play the blocks one after the other; off: each when clicked
+        self.strict = False              # at the end time, stop the run playing; off: let it end by itself
         self.rigs = RIGS                # the rig files there are (fmri-gym's), by name under RIGS_DIR
         self.rig = DEFAULT_RIG if DEFAULT_RIG in RIGS else next(iter(RIGS), "")   # every run's, unless it picks another
         self.plays: list[Play] = []     # every launch, replays included
@@ -234,6 +234,17 @@ class Session:
     def copy_block(self, block: Block) -> Block:
         """The same run again, not yet played."""
         return replace(block, params=dict(block.params), started_at=None, ended_at=None, exit_code=None)
+
+    def add_new_run(self, index: int) -> int:
+        """Run `index`, played already, as a new run: a copy, put after the runs played so far (the farthest)
+        to play next, so the runs after it move up by one, as does their run of the task (counted from the
+        runs before it); a run number the copy names becomes "next". Its index. The one run added while
+        recording: the runs played keep their places."""
+        block, task = self.copy_block(self.blocks[index]), get_task(self.blocks[index].task)
+        if "run" in task.params and NEXT in (task.choices("run") or ()):
+            block.params["run"] = NEXT
+        self.blocks.insert(self.farthest + 1, block)
+        return self.farthest + 1
 
     def free_ms(self) -> int:
         """The time left in the plan: the session's total time minus the runs' planned durations."""

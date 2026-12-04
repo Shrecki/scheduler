@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QPoint, QRegularExpression, Qt, Signal
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-                               QPushButton, QSizePolicy, QStackedWidget, QToolTip, QVBoxLayout, QWidget)
+                               QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QToolTip, QVBoxLayout, QWidget)
 
 from model.session import TimelineMode
 from .blocks import Palette, fmt
@@ -119,6 +119,7 @@ class MainWindow(QMainWindow):
     totalChanged = Signal(int)                # the session's length, in ms
     autoplayToggled = Signal(bool)
     playRequested = Signal(int)               # run index
+    newRunRequested = Signal(int)             # run index, played already: play a copy of it as a new run
     repeatRequested = Signal(list)            # run indices: repeat them to the end of the session
     shuffleRequested = Signal(list)           # run indices: the same, in a new random order for each round
     interleaveRequested = Signal(list)        # run indices: a copy after each run that follows them
@@ -187,7 +188,7 @@ class MainWindow(QMainWindow):
         self.timeline.taskChosen.connect(self.taskChosen)
         self.timeline.paramChanged.connect(self.paramChanged)
         self.timeline.durationChanged.connect(self.durationChanged)
-        self.timeline.playRequested.connect(self.playRequested)
+        self.timeline.playRequested.connect(self.play_clicked)
         self.timeline.repeatRequested.connect(self.repeatRequested)
         self.timeline.shuffleRequested.connect(self.shuffleRequested)
         self.timeline.interleaveRequested.connect(self.interleaveRequested)
@@ -248,6 +249,26 @@ class MainWindow(QMainWindow):
     def saved_rig(self) -> str | None:
         """The rig chosen last on this computer, if any."""
         return settings().value(RIG_KEY) or None
+
+    def play_clicked(self, index: int):
+        """A run clicked while none plays. Played already: asked first whether to play it again as it
+        is (the same run of its task: its files overwritten) or as a new run (Session.add_new_run)."""
+        s = self.session
+        if s.times_played(index):
+            box = QMessageBox(QMessageBox.Question, "Run again", f"run-{index + 1:02d} ({s.blocks[index].label}) has "
+                              "already run.", QMessageBox.Cancel, self)
+            box.setInformativeText("Re-run and overwrite: it plays again as the same run; its files may be overwritten.\n\n"
+                                   f"Run as new run: a copy of it plays as run-{s.farthest + 2:02d}, a new run; the runs "
+                                   "after it move up by one.")
+            again = box.addButton("Re-run and overwrite", QMessageBox.DestructiveRole)
+            box.setDefaultButton(new := box.addButton("Run as new run", QMessageBox.AcceptRole))
+            box.exec()
+            if not s.in_state("idle") or box.clickedButton() not in (again, new):   # cancelled, or no longer idle
+                return
+            if box.clickedButton() is new:
+                self.newRunRequested.emit(index)
+                return
+        self.playRequested.emit(index)
 
     def ask_session(self, data_root):
         dialog = SessionDialog(data_root, self.patterns)

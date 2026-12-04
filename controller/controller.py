@@ -35,6 +35,7 @@ class Controller:
         view.totalChanged.connect(self.session.set_total)
         view.rigChosen.connect(self.session.set_rig)
         view.playRequested.connect(lambda index: sm.play(index=index))
+        view.newRunRequested.connect(self.play_as_new)
         launcher.launched.connect(sm.launched)
         launcher.exited.connect(lambda code: sm.process_exited(exit_code=code))
         self.timer = QTimer(interval=self.TICK_MS, timeout=self.tick)
@@ -54,6 +55,11 @@ class Controller:
         self.view.show()
         self.timer.start()
         return True
+
+    def play_as_new(self, index: int):
+        """Run `index`, played already, again as a new run (Session.add_new_run), now."""
+        if self.session.in_state("idle"):
+            self.sm.play(index=self.session.add_new_run(index))
 
     def set_autoplay(self, on: bool):
         self.session.set_autoplay(on)
