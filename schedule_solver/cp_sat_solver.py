@@ -75,8 +75,8 @@ def main(argv=None):
     if progress_file:
         plan = apply_progress_file(progress_file, durations, repetitions, n_sessions, session_budget,
                           min_per_session, max_per_session)
-        print_plan(plan, durations, source=str(args.spec))
-        durations = plan.durations                     # slot lengths: the spec's, else the tasks' own
+        print_plan(plan, durations, source=str(args.progress_file))
+        durations = plan.durations
         run_durations = {k: durations[k] for k in plan.set_slots}
         session_budget, n_sessions = plan.session_budget, plan.remaining_sessions
         repetitions, min_per_session, max_per_session = plan.repetitions, plan.min_per_session, plan.max_per_session
