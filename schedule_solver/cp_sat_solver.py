@@ -93,10 +93,11 @@ def main(argv=None):
                                    calib_time_spacing=CALIBRATION_SPACING,
                                    mandatory_min_repetitions_per_session=min_per_session,
                                    max_per_session=max_per_session, is_mri=m["is_mri"], exempt_from_fmap=[])
-    if first_session > 1:
-        print(f"\n(The sessions below are sessions {first_session} to "
-              f"{first_session + len(sessions) - 1} of {planned}: 'Session 1' is session {first_session}.)")
-    print_schedule(sessions, durations)
+    #if first_session > 1:
+    #    print(f"\n(The sessions below are sessions {first_session} to "
+    #          f"{first_session + len(sessions) - 1} of {planned}: 'Session 1' is session {first_session}.)")
+    last_session = first_session + len(sessions)
+    print_schedule(sessions, durations, first_session=first_session, last_session=last_session)
     # Run number of every item: times its task was presented so far, across sessions, from 1
     # (after the runs already done). runs[s][i] goes with sessions[s][0][i].
     runs = number_runs(sessions, runs_before)
@@ -114,13 +115,7 @@ def main(argv=None):
     if WRITEOUT:
         out_dir.mkdir(parents=True, exist_ok=True)
         extra = {}
-        if first_session > 1:
-            if "first_session" in inspect.signature(export_task_sequence).parameters:
-                extra["first_session"] = first_session
-            else:
-                print(f"Warning: export_task_sequence() has no first_session option yet, so the "
-                        f"files are numbered from session 1 instead of {first_session}.")
-        export_task_sequence(task_sequence, str(out_dir) + "/", args.name, **extra)
+        export_task_sequence(task_sequence, str(out_dir) + "/", args.name, first_session, last_session, **extra)
 
 
 if __name__ == "__main__":

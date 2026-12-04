@@ -129,10 +129,12 @@ def compute_and_print_time_shares(session_budget, n_sessions, calibration_time, 
     print(f"| {'All':<12}{fmt_duration(total_time_measured+total_time_calibration):>9}")
 
 
-def print_schedule(sessions, durations, calib_duration=120, fmap_duration=30):
+def print_schedule(sessions, durations, calib_duration=120, fmap_duration=30, first_session=1, last_session=len(sessions)):
     """One item per line, with its start time (mm:ss) within the session."""
     length = {"CAL": calib_duration, "fmap": fmap_duration} | durations
-    for k, (seq, total) in enumerate(sessions, 1):
+    session_nbrs = list(range(first_session,last_session))
+    for j, (seq, total) in enumerate(sessions, 1):
+        k = session_nbrs[j]
         print(f"\nSession {k} ({total // 60} min {total % 60:02d} s)")
         t = 0
         for item in seq:
@@ -302,7 +304,9 @@ def export(runs, path, subject="sub-01", ses=1, total_s=None):
     return f"{saved}; {s.notice}" 
  
  
-def export_task_sequence(task_sequences, folder, subject):
+def export_task_sequence(task_sequences, folder, subject, first_session,last_session):
     """Each session's runs as a file pair of its own: <folder>/<subject>_ses-NN.json and .sh."""
-    for ses, runs in enumerate(task_sequences, 1):
+    session_nbrs = list(range(first_session, last_session))
+    for i, runs in enumerate(task_sequences, 1):
+        ses = session_nbrs[i]
         print(export(runs, Path(folder) / f"{subject}_ses-{ses:02d}", subject, ses))
