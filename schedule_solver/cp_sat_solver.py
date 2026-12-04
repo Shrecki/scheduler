@@ -3,9 +3,9 @@
     python -m schedule_solver.cp_sat_solver                       # whole study, defaults below
     python -m schedule_solver.cp_sat_solver --spec progress.json --out-dir /some/dir --name sub-01
 
---spec      JSON file with what is already acquired and what is left (see progress.py). It also
-            sets the modality and can override the session count, session length and the
-            per-session minimum/maximum repetitions.
+--spec      JSON file with what is already done and what is left (see progress.py). It also sets
+            the modality and can override the session count, session length, the per-session
+            minimum/maximum repetitions, and per task the target runs and slot length.
 --out-dir   where to write the session files (default: the template folder of the modality).
 --name      subject name used in the session files (default: sub-template).
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .utils import get_task_durations_and_budgets, compute_and_print_time_shares, print_schedule, schedule_to_tasks, print_task_sequence
 from .rules import schedule, number_runs, SpecError
-from .progress import read_spec, apply_spec, print_plan, runs_already_done, print_runs_done, CALIB_LABELS
+from .progress import read_spec, apply_progress_file, print_plan, runs_already_done, print_runs_done, CALIB_LABELS
 from .task_specs import meg_task_n_repetitions, meg_task_priorities, games_allowed_durations, retained_levels, task_options_meg, tasks_meg_dict
 from .task_specs import mri_task_n_repetitions, mri_task_priorities, games_allowed_durations, retained_levels, task_options_mri, tasks_mri_dict
 from adapters.fmri_gym import SessionScripts
@@ -24,31 +24,29 @@ from model import task_definitions as td
 from model.session import Session
 from .utils import print_task_sequence, export_task_sequence
 
-# Defaults, used when no --spec file is given (or for the fields it leaves out)
 SESSION_BUDGET = 105*60       # 105 minutes per session (1h45)
 N_SESSIONS = 6                # the number of planned sessions to reach our objective
 CALIBRATION_TIME = 2*60       # We allow up to two minutes for a given calibration before giving up and proceeding
 CALIBRATION_SPACING = 20*60   # We space our calibrations every 20 minutes
 N_CALIB = 5                   # calibrations per session at most, the opening one included
-TYPE = "MEG"                  # modality when no --spec file is given
+TYPE = "MEG"                  # modality
 WRITEOUT = True
 WRITE_PATH = "/home/guibertf/DBP/DBP_Welcome/DBP_sessionTemplate/{TYPE}/"
-
 
 MODALITY = {
     "MEG": dict(repetitions=meg_task_n_repetitions, priorities=meg_task_priorities,
                 options=task_options_meg, task_dict=tasks_meg_dict,
-                min_per_session={'MEG-eye-movements': 1}, max_per_session=[("AI GameStore -game1", 1), ("AI GameStore -game4", 1), ("AI GameStore -game7", 1), ("AI GameStore -game8", 1), ("Baba is Auto -all", 1)], is_mri=False),
+                min_per_session={'MEG-eye-movements': 1}, max_per_session=[], is_mri=False),
     "MRI": dict(repetitions=mri_task_n_repetitions, priorities=mri_task_priorities,
                 options=task_options_mri, task_dict=tasks_mri_dict,
-                min_per_session={}, max_per_session=[("AI GameStore -game1", 1), ("AI GameStore -game4", 1), ("AI GameStore -game7", 1), ("AI GameStore -game8", 1), ("Baba is Auto -all", 1)], is_mri=True),
+                min_per_session={}, max_per_session=[], is_mri=True),
 }
 
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(prog="python -m schedule_solver.cp_sat_solver",
                                 description="Plan the MEG or MRI sessions.")
-    p.add_argument("--spec", type=Path, help="JSON file with what is already acquired and what is left")
+    p.add_argument("--progress-file", type=Path, help="JSON file with what is already acquired and what is left")
     p.add_argument("--out-dir", type=Path, help="folder for the session files")
     p.add_argument("--name", default="sub-template", help="subject name in the session files")
     p.add_argument("--modality", default="MRI", choices=["meg", "MEG", "fmri","FMRI", "fMRI", "MRI", "mri"], help="modality to use, can be MEG or MRI/fMRI (case insensitive)")
@@ -57,26 +55,29 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    spec = read_spec(args.spec) if args.spec else None
+    progress_file = read_spec(args.progress_file) if args.progress_file else None
     modality_arg = args.modality
     if modality_arg.lower() in  ["mri", "fmri"]:
         TYPE = "MRI"
     elif modality_arg.lower() == "meg":
         TYPE = "MEG"
     
-    kind = spec["modality"] if spec else TYPE
+    kind = progress_file["modality"] if progress_file else TYPE
     m = MODALITY[kind]
     session_budget, n_sessions = SESSION_BUDGET, N_SESSIONS
     repetitions, min_per_session, max_per_session = m["repetitions"], m["min_per_session"], m["max_per_session"]
     first_session, planned = 1, N_SESSIONS
     runs_before = {}              # runs presented before these sessions, per task (none: start at 1)
+    run_durations = {}            # slot lengths set in the spec, seconds per task
 
     target_budget, durations, types = get_task_durations_and_budgets(
         retained_levels, m["options"], m["priorities"], repetitions, games_allowed_durations, m["task_dict"])
-    if spec:
-        plan = apply_spec(spec, durations, repetitions, n_sessions, session_budget,
+    if progress_file:
+        plan = apply_progress_file(progress_file, durations, repetitions, n_sessions, session_budget,
                           min_per_session, max_per_session)
         print_plan(plan, durations, source=str(args.spec))
+        durations = plan.durations                     # slot lengths: the spec's, else the tasks' own
+        run_durations = {k: durations[k] for k in plan.set_slots}
         session_budget, n_sessions = plan.session_budget, plan.remaining_sessions
         repetitions, min_per_session, max_per_session = plan.repetitions, plan.min_per_session, plan.max_per_session
         first_session, planned = plan.first_session, plan.planned_sessions
@@ -102,6 +103,8 @@ def main(argv=None):
 
     extra = {}
     extra["run_count"] = runs
+    if run_durations:
+        extra["run_durations"] = run_durations
     if kind == "MEG":
         task_sequence = schedule_to_tasks(sessions, m["task_dict"], "EyeTrack Calibration (MEG)", games_allowed_durations, **extra)
     else:

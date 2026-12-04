@@ -188,7 +188,8 @@ def _curriculum(task, level):
     return level, suffix
 
 
-def schedule_to_tasks(sessions, task_dict, calib_label, games_allowed_durations, keep_fieldmaps=False, run_count=None):
+def schedule_to_tasks(sessions, task_dict, calib_label, games_allowed_durations, keep_fieldmaps=False, run_count=None,
+                      run_durations=None):
     """Turn each session's sequence of keys into Runs of the tasks in task_dict. A game plays the
     curriculum its variant names, in the form of the task's default curriculum: with the default
     'game1-GMPD3-ABXY-nav', "-game4" plays 'game4-GMPD3-ABXY-nav' and "-game1" the default itself (no
@@ -199,7 +200,11 @@ def schedule_to_tasks(sessions, task_dict, calib_label, games_allowed_durations,
     A task that has a "run" parameter gets its number in that Run's own params, in the form its choices
     use (3, or "03"); the task's definition is never changed. Calibrations keep their default run
     ("next"): they count up on their own. If some of a task's numbers are not among its run choices,
-    all its runs keep the default and a warning says so."""
+    all its runs keep the default and a warning says so.
+
+    run_durations: optional, seconds per key ({"MEG-WCS": 480}): that key's runs get this duration
+    (a game plays this long instead of its games_allowed_durations; another task's session entry
+    is planned this long instead of the task's own length)."""
     if calib_label not in task_dict:
         raise KeyError(f"Calibration task '{calib_label}' is not in task_dict")
 
@@ -252,9 +257,10 @@ def schedule_to_tasks(sessions, task_dict, calib_label, games_allowed_durations,
                         no_suffix[task.label, level] = missing
                     if curriculum != _default(task, "curriculum"):    # params: only what differs
                         params["curriculum"] = curriculum
-                runs_.append(Run(task, params, games_allowed_durations[task.label], variant))
+                slot = (run_durations or {}).get(key, games_allowed_durations[task.label])
+                runs_.append(Run(task, params, slot, variant))
             else:
-                runs_.append(Run(task, params, variant=variant))
+                runs_.append(Run(task, params, (run_durations or {}).get(key), variant=variant))
         out.append(runs_)
     for (label, level), suffix in sorted(no_suffix.items()):
         print(f"Warning: {label} has no '{level}{suffix}' curriculum, so its {level} runs play '{level}'.")
