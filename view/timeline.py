@@ -1,6 +1,7 @@
 """The timeline: one rectangle per run, to scale, scrolling horizontally. Each run is a widget holding
 its task, duration and parameter inputs; a see-through layer on top draws the grey of played time,
-the playhead, the end line and the drop marker. Emits what the user asks for; never edits the session.
+the playhead, the end line and the drop marker (a template dragged over it: the whole session, which
+it replaces). Emits what the user asks for; never edits the session.
 
 Zoomed out, a run too narrow for its inputs is shown in full beside it while the pointer rests on it,
 and a click on it in design opens it there to edit (RunPopup).
@@ -24,6 +25,7 @@ PAD, TOP, CARD_H, GAP = 16, 14, 272, 4
 INPUTS_W = MIN_W - 2 * GAP - 16             # a run's inputs keep this width; narrower runs cut them off
 ZOOM_STEP, MAX_ZOOM = 2.0, 4.0              # per click (a wheel notch: its square root); up to 4x the default
 ZERO = QTime(0, 0)
+REPLACE = -1                                # the drop marker of a template: it replaces every run
 
 
 def tint(fill: str, amount: float = 0.16) -> str:
@@ -268,6 +270,7 @@ class Overlay(QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.veils, self.current, self.selected, self.lines, self.empty = [], None, [], [], False
+        self.replacing = None       # the runs' area, while a template is dragged over: it replaces them
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -282,7 +285,13 @@ class Overlay(QWidget):
         for x, pen in self.lines:
             p.setPen(pen)
             p.drawLine(QLineF(x, TOP - 10, x, TOP + CARD_H + 10))
-        if self.empty:
+        if self.replacing is not None:
+            p.fillRect(self.replacing, veil)
+            p.setPen(QPen(color("accent"), 3))
+            p.drawRoundedRect(self.replacing.adjusted(1.5, 1.5, -1.5, -1.5), 8, 8)
+            p.setPen(color("ink"))
+            p.drawText(self.replacing, Qt.AlignCenter, "Drop to replace the session with this template")
+        elif self.empty:
             p.setPen(color("muted"))
             p.drawText(self.rect(), Qt.AlignCenter, "Drag blocks here from the panel on the right")
 
@@ -326,7 +335,7 @@ def status(s, i: int, now: int) -> str:
 
 class Timeline(QScrollArea):
     blockDropped = Signal(str, int)     # category name, insert before this index
-    templateDropped = Signal(int, int)  # template number, insert its runs before this index
+    templateDropped = Signal(int)       # template number: its runs replace the session's
     blockMoved = Signal(int, int)       # from index, insert before this index
     blockRemoved = Signal(int)
     taskChosen = Signal(int, str)       # run index, task key
@@ -427,7 +436,12 @@ class Timeline(QScrollArea):
         o.lines = [(PAD + end * k, QPen(color("ink"), 2))]
         if playhead is not None:
             o.lines.append((PAD + playhead * k, QPen(color("accent"), 2)))
-        if self.caret is not None:
+        o.replacing = None
+        if self.caret == REPLACE:       # the runs' row, as far as in sight (the scroll bar lags a new width)
+            left = min(self.horizontalScrollBar().value(), max(self.content.width() - self.viewport().width(), 0))
+            o.replacing = QRectF(left + 2, TOP - GAP, self.viewport().width() - 4, CARD_H + 2 * GAP).intersected(
+                QRectF(PAD - GAP, TOP - GAP, self.content.width() - 2 * (PAD - GAP), CARD_H + 2 * GAP))
+        if self.caret not in (None, REPLACE):
             o.lines.append((self.caret_x(), QPen(color("accent"), 3)))
         o.raise_()
         o.update()
@@ -511,7 +525,8 @@ class Timeline(QScrollArea):
     def drag_over(self, event):
         if self.session.in_state("design") and event.mimeData().hasFormat(MIME):
             event.acceptProposedAction()
-            self.set_caret(self.index_at(event.position().x()))
+            template = bytes(event.mimeData().data(MIME)).startswith(b"template:")
+            self.set_caret(REPLACE if template else self.index_at(event.position().x()))
 
     def drop(self, event):
         index = self.caret
@@ -522,6 +537,6 @@ class Timeline(QScrollArea):
         if kind == "new":
             self.blockDropped.emit(value, index)
         elif kind == "template":
-            self.templateDropped.emit(int(value), index)
+            self.templateDropped.emit(int(value))
         elif index not in (int(value), int(value) + 1):    # dropping a run in place does nothing
             self.blockMoved.emit(int(value), index)

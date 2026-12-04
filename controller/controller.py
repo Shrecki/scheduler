@@ -49,8 +49,8 @@ class Controller:
             self.session.scan_templates(folder)
         if rig := self.view.saved_rig():            # this computer's rig, chosen at an earlier launch
             self.session.set_rig(rig)
-        if info.previous:                       # session 02+: start from the previous session's design
-            self.session.load_design(info.previous)
+        if info.load:                           # a session file chosen to start from (optional)
+            self.session.load(info.load)
         self.view.show()
         self.timer.start()
         return True

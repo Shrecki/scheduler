@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .task_definitions import DEFAULT_RIG, RIGS, RIGS_DIR, get_task, tasks_for
 from .templates import Template, find_templates
-from .tasks import SESSION_RIG, Category, bids_label, run_given
+from .tasks import SESSION_RIG, Category, run_given
 
 MIN = 60_000
 
@@ -336,7 +336,7 @@ class Session:
         if task.recording is None:
             return task.in_project(argv), None, outdir
         run = run_given(argv) or 1 + sum(b.task == task.key for b in before)     # the task's run, else its n-th
-        return (task.in_project(argv), task.recording.argv({**params, **context, "task": bids_label(task.key), "run": run}),
+        return (task.in_project(argv), task.recording.argv({**params, **context, "task": task.bids_task(params), "run": run}),
                 outdir)
 
     def queue(self, index: int):

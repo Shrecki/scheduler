@@ -161,7 +161,7 @@ class MainWindow(QMainWindow):
                                 "itself; no other run starts after it.")
         self.strict.toggled.connect(self.strictToggled)
         scripts = self.session.scripts is not None                   # a session-script format: .sh too
-        patterns = "*.json *.sh" if scripts else "*.json"
+        self.patterns = patterns = "*.json *.sh" if scripts else "*.json"   # a session's files
         self.load = QPushButton("Load design…", toolTip="Replaces the runs with a design (.json)"
                                 + (" or a session script (.sh)" if scripts else "") + ".")
         self.save = QPushButton("Save design…", toolTip="Saves the design under the name you give: <name>.json, to "
@@ -183,7 +183,7 @@ class MainWindow(QMainWindow):
         self.templates.folderChosen.connect(self.templateFolderChosen)
         self.templates.add.connect(self.templateDropped)
         self.templates.replace.connect(self.templateReplaced)
-        self.timeline.templateDropped.connect(self.templateDropped)
+        self.timeline.templateDropped.connect(self.templateReplaced)     # dropped on the timeline: replaces the runs
         self.timeline.taskChosen.connect(self.taskChosen)
         self.timeline.paramChanged.connect(self.paramChanged)
         self.timeline.durationChanged.connect(self.durationChanged)
@@ -250,7 +250,7 @@ class MainWindow(QMainWindow):
         return settings().value(RIG_KEY) or None
 
     def ask_session(self, data_root):
-        dialog = SessionDialog(data_root)
+        dialog = SessionDialog(data_root, self.patterns)
         return dialog.info() if dialog.exec() else None
 
     def refresh(self):

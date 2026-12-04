@@ -1,4 +1,4 @@
-"""Startup dialog: subject, session number and, from session 02 on, the previous session's file."""
+"""Startup dialog: subject, session number and, if wanted, a session file to start from."""
 
 import json
 from dataclasses import dataclass
@@ -9,43 +9,50 @@ from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QSpinBox)
 
+EMPTY = "Nothing: an empty timeline"
+
 
 @dataclass
 class SessionInfo:
     subject_name: str               # "sub-01"
     session_number: int
-    previous: dict | None = None    # the previous session's file, parsed
+    load: Path | None = None        # the session file to start from (a design, or a session script), if any
 
 
 class SessionDialog(QDialog):
-    def __init__(self, data_root: Path):
+    def __init__(self, data_root: Path, patterns: str = "*.json"):
+        """`patterns`: the session files there are ("*.json *.sh": session scripts too)."""
         super().__init__(windowTitle="New session", minimumWidth=460)
-        self.data_root, self.previous = Path(data_root), None
+        self.data_root, self.patterns, self.load = Path(data_root), patterns, None
         self.subject = QLineEdit(placeholderText="01")
         self.subject.setValidator(QRegularExpressionValidator(QRegularExpression("[A-Za-z0-9]*")))  # BIDS label
         self.number = QSpinBox(minimum=1, maximum=99, prefix="ses-")
         self.number.textFromValue = lambda v: f"{v:02d}"
-        self.file = QLineEdit(placeholderText="Configuration saved at the end of the previous session")
-        browse = QPushButton("Browse…", clicked=self.browse)
+        scripts = " or its session script (.sh)" if ".sh" in patterns else ""
+        load = QPushButton("Load session…", clicked=self.browse,
+                           toolTip=f"Optional: start from a session's file, its design (.json){scripts},\n"
+                                   "for example the one saved at the end of the previous session.")
+        self.chosen = QLabel(EMPTY, objectName="hint")
+        self.clear = QPushButton("Clear", clicked=lambda: self.choose(None), visible=False)
         self.message = QLabel(wordWrap=True)
         self.ok = QPushButton("Continue", objectName="primary", default=True, clicked=self.accept)
 
         subject_row, file_row, buttons = QHBoxLayout(), QHBoxLayout(), QHBoxLayout()
         subject_row.addWidget(QLabel("sub-", objectName="hint"))
         subject_row.addWidget(self.subject)
-        file_row.addWidget(self.file)
-        file_row.addWidget(browse)
+        file_row.addWidget(load)
+        file_row.addWidget(self.chosen, 1)
+        file_row.addWidget(self.clear)
         buttons.addStretch()
         buttons.addWidget(QPushButton("Cancel", clicked=self.reject))
         buttons.addWidget(self.ok)
         form = QFormLayout(self)
         form.addRow("Subject", subject_row)
         form.addRow("Session", self.number)
-        form.addRow("Previous session", file_row)
+        form.addRow("Start from", file_row)
         form.addRow(self.message)
         form.addRow(buttons)
-        self.form = form
-        for field in (self.subject.textChanged, self.number.valueChanged, self.file.textChanged):
+        for field in (self.subject.textChanged, self.number.valueChanged):
             field.connect(self.validate)
         self.validate()
 
@@ -54,38 +61,46 @@ class SessionDialog(QDialog):
         self.message.setText(text)
         self.message.setProperty("level", level)
         self.message.style().polish(self.message)       # re-apply the style for the new level
-        self.form.setRowVisible(2, self.number.value() > 1)
         self.ok.setEnabled(level != "error")
         return level != "error"
 
     def check(self) -> tuple[str | None, str]:
         """(level, message): an "error" blocks Continue, a "warning" does not."""
-        self.previous = None
         if not self.subject.text():
             return "error", "Enter a subject label, for example 01."
         name, n = f"sub-{self.subject.text()}", self.number.value()
-        if n > 1:
-            path = Path(self.file.text()).expanduser()
-            if not path.is_file():
-                return "error", f"Choose the file saved at the end of session {n - 1:02d}."
-            try:
-                self.previous = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                return "error", f"This file cannot be read as JSON: {exc}"
-            if self.previous.get("subject_name", name) != name:
-                return "warning", f"This file belongs to {self.previous['subject_name']}."
+        if self.load is not None:
+            if not self.load.is_file():
+                return "error", f"{self.load.name} is no longer there: load another, or clear it."
+            if self.load.suffix == ".json":
+                try:
+                    design = json.loads(self.load.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as exc:
+                    return "error", f"{self.load.name} cannot be read as JSON: {exc}"
+                if isinstance(design, dict) and design.get("subject_name", name) != name:
+                    return "warning", f"{self.load.name} belongs to {design['subject_name']}."
         if (self.data_root / name / f"ses-{n:02d}").exists():
             return "warning", "This session folder already exists: its files may be overwritten."
         return None, ""
 
     def browse(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Previous session", str(self.data_root), "JSON (*.json)")
+        folder = self.data_root / f"sub-{self.subject.text()}"
+        path, _ = QFileDialog.getOpenFileName(self, "Load session", str(folder if folder.is_dir() else self.data_root),
+                                              f"Session file ({self.patterns})")
         if path:
-            self.file.setText(path)
+            self.choose(Path(path))
+
+    def choose(self, path: Path | None):
+        """The session file to start from (None: none)."""
+        self.load = path
+        self.chosen.setText(path.name if path else EMPTY)
+        self.chosen.setToolTip(str(path) if path else "")
+        self.clear.setVisible(path is not None)
+        self.validate()
 
     def accept(self):
         if self.validate():
             super().accept()
 
     def info(self) -> SessionInfo:
-        return SessionInfo(f"sub-{self.subject.text()}", self.number.value(), self.previous)
+        return SessionInfo(f"sub-{self.subject.text()}", self.number.value(), self.load)
