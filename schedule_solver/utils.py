@@ -129,7 +129,7 @@ def compute_and_print_time_shares(session_budget, n_sessions, calibration_time, 
     print(f"| {'All':<12}{fmt_duration(total_time_measured+total_time_calibration):>9}")
 
 
-def print_schedule(sessions, durations, calib_duration=120, fmap_duration=30, first_session=1, last_session=len(sessions)):
+def print_schedule(sessions, durations, calib_duration=120, fmap_duration=30, first_session=1, last_session=10):
     """One item per line, with its start time (mm:ss) within the session."""
     length = {"CAL": calib_duration, "fmap": fmap_duration} | durations
     session_nbrs = list(range(first_session,last_session))
