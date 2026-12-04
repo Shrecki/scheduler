@@ -43,7 +43,7 @@ EYES = Recording(("python", "eyetrack_record.py", "--run-simultaneous"), ready="
                  startup_s=10, stop_grace_s=10) if RECORD_EYES else None
 
 # Every game of the fmri-gym checkout: one task per game family, its levels and curricula as choices.
-GAME_TASKS = with_recording(with_defaults(gym_to_task(FMRI_GYM_PATH), curriculum="*-GMPD3-ABXY-nav", resume=True), EYES)
+GAME_TASKS = with_recording(with_defaults(gym_to_task(FMRI_GYM_PATH), curriculum="*-GMPD3-ABXY-nav", resume=True, loop=True), EYES)
 
 # Every task of dbp_mri's run.py (ARC, VCST, WCST): its options as parameters, the rig and its
 # controls/ (button mappings) included.
