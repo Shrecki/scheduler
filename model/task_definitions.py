@@ -40,20 +40,14 @@ EYES = Recording(("python", "eyetrack_record.py", "--run-simultaneous"), ready="
                  args=("--subject", "{subject}", "--session", "{ses}", "--run", "{run}", "--task", "{task}",
                        "--directory", f"{DATA_DIR}/{{subject}}/ses-{{ses}}"),
                  name="recording", project=EYETRACKER_PATH, log="eyetracker.log",
-                 startup_s=10, stop_grace_s=10) if RECORD_EYES else None
+                 startup_s=0, stop_grace_s=10) if RECORD_EYES else None
 
 # Every game of the fmri-gym checkout: one task per game family, its levels and curricula as choices.
 GAME_TASKS = with_recording(with_defaults(gym_to_task(FMRI_GYM_PATH), curriculum="*-GMPD3-ABXY-nav", resume=True, loop=True), EYES)
 
 # Every task of dbp_mri's run.py (ARC, VCST, WCST): its options as parameters, the rig and its
 # controls/ (button mappings) included.
-#GAME_TASKS = with_recording(with_defaults(gym_to_task(FMRI_GYM_PATH), curriculum="*-GMPD3-ABXY-nav", resume=True), EYES)
-#COG_TASKS_MRI = with_recording(with_defaults(dbp_fmri_to_task(...), controller="gamepad", controls="*GMPD3*"), EYES)
-#... with_recording(with_defaults(mtb_to_task(...), controls="*GMPD3*"), EYES)      # both MTB lines
-
-COG_TASKS_MRI: list[Task] = with_recording(with_defaults(dbp_fmri_to_task(DBP_FMRI_PATH, Category.COGNITIVE_TASK_MRI, startup_s=20, rigs=RIGS,
-                                             length="MAX_RUN_DURATION + FINAL_FIXATION + RUN_FEEDBACK_DURATION"),
-                                             input="gamepad", controls="*-GMPD3*"), EYES)
+COG_TASKS_MRI: list[Task] = with_recording(with_defaults(dbp_fmri_to_task(DBP_FMRI_PATH, Category.COGNITIVE_TASK_MRI, startup_s=0, rigs=RIGS,),input="gamepad", controls="*-GMPD3*"), EYES)
 
 COG_TASKS_MEG: list[Task] = with_recording(with_defaults(go_to_task(DBP_MEG_PATH / "bin", ["MEG-Reading-Sentences", "MEG-ARC", "MEG-Intuitive-Physics", "MEG-Mental-Rotation", "MEG-spatial-working-memory", "MEG-VCS", "MEG-verbal-working-memory", "MEG-visual-search", "MEG-WCS", "MEG-theory-of-mind"],
                                         category=Category.COGNITIVE_TASK_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), controls="*-GMPD3*"), EYES)
