@@ -6,13 +6,13 @@ dbp_mri runs every task through one script, run.py, which names them in its `tas
 
 Nothing of dbp_mri is imported or run to find them: run.py's argparse options are read from its
 source, each one a block parameter or a value the session fills in (FILLED: --subject, --session), and
-each choice of its `task` argument (a positional with choices: ["ARC", "VCST", "WCST", "syllogism"]) is a
-task. Its module, <Folder>/<task>_run.py (ARC/arc_run.py, VCS/vcst_run.py, WCS/wcst_run.py,
-syllogism/syllogism_run.py), gives
+each choice of its `task` argument (a positional with choices: list(TASKS), TASKS = {"ARC": ...,
+"VCST": ..., "WCST": ..., "syllogism": ...}) is a task. Its module, <Folder>/<task>_run.py
+(ARC/arc_run.py, VCS/vcst_run.py, WCS/wcst_run.py, syllogism/syllogism_run.py), gives
 - its runs: "next" or one of the run numbers in its folder's file names (DBPfMRITask.run_number);
 - its planned duration: `length`, an expression its constants compute, those of its top level or of one
-  of its functions (arc_run.py sets them in _run_arc): LENGTH, from the controls screen to the run's
-  feedback, a wait on a key counted READING_S, as adapters/go_lengths.py counts it.
+  of its functions (arc_run.py sets them in _run_arc): LENGTH, from the experimenter's start screen to
+  the run's feedback, a wait on a key counted READING_S, as adapters/go_lengths.py counts it.
 Rig and controls: given fmri-gym's rig files (`rigs`, task_definitions' RIGS) and dbp_mri's controls/
 folder, a block passes --rig (the session's rig unless it picks another: the rig file) and --controls
 (its button mapping, one of controls/<task>*.json: arc.json, arc-GMPD3-ABXY-nav.json; the plainest
@@ -40,15 +40,12 @@ SKIPPED = {"help", "version", "count", "store_const", "append_const"}   # action
 ARITHMETIC = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
               ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod}   # what a script's constants may use
 READING_S = 30.0    # a wait on a key with no time limit (to read, to test the buttons, the trigger), as go_lengths.py
-LENGTH = (          # a run, from start to end: the first of these its module's constants compute, with READING_S
-    # ARC, VCST, WCST: the controls screen; the task's instructions (3 s, then the read-done key); the button
-    # check (each button, then a 2 s hold); the scanner's trigger; the scan, MAX_RUN_DURATION from the trigger
-    # (initial and final fixation included); the run's feedback. --no-instructions saves the 2nd term.
-    "INST_DURATION + (INSTRUCTIONS_MIN_DURATION + READING_S) + (READING_S + 2) + READING_S"
-    " + MAX_RUN_DURATION + RUN_FEEDBACK_DURATION",
-    # syllogism: no instructions (its hold is 1 s)
-    "INST_DURATION + (READING_S + 2) + READING_S + MAX_RUN_DURATION + RUN_FEEDBACK_DURATION",
-)
+# A run, from start to end, with its module's constants (every task alike): the experimenter's start key;
+# the controls screen and the task's instructions, each until the read-done key (--no-instructions skips
+# the second); the button check (each button, then a 2 s hold, 1 s in syllogism); the scanner's trigger;
+# the scan, MAX_RUN_DURATION from the trigger (initial and final fixation included); the run's feedback.
+LENGTH = ("READING_S + READING_S + READING_S + (READING_S + 2) + READING_S"
+          " + MAX_RUN_DURATION + RUN_FEEDBACK_DURATION")
 
 
 @dataclass(frozen=True)
@@ -183,12 +180,18 @@ def _options(tree: ast.Module, known: dict | None = None) -> tuple[list, dict]:
 
 
 def _literal(node, missing=None, names: dict | None = None):
-    """A value written as is in the source ("easy", 40, ["a", "b"]), or a name of `names`; `missing` for
-    anything computed."""
+    """A value written as is in the source ("easy", 40, ["a", "b"]), or a name of `names`, or list() or
+    tuple() of one of these (list(TASKS): the keys of the dict TASKS); `missing` for anything computed."""
     if node is None:
         return missing
     if isinstance(node, ast.Name) and node.id in (names or {}):
         return names[node.id]
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("list", "tuple")
+            and len(node.args) == 1 and not node.keywords):
+        value = _literal(node.args[0], names=names)
+        if isinstance(value, (dict, list, tuple, set)):
+            return list(value) if node.func.id == "list" else tuple(value)
+        return missing
     try:
         return ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
