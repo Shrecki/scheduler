@@ -6,11 +6,13 @@ dbp_mri runs every task through one script, run.py, which names them in its `tas
 
 Nothing of dbp_mri is imported or run to find them: run.py's argparse options are read from its
 source, each one a block parameter or a value the session fills in (FILLED: --subject, --session), and
-each choice of its `task` argument (a positional with choices: ["ARC", "VCST", "WCST"]) is a task. Its
-module, <Folder>/<task>_run.py (ARC/arc_run.py, VCS/vcst_run.py, WCS/wcst_run.py), gives
+each choice of its `task` argument (a positional with choices: ["ARC", "VCST", "WCST", "syllogism"]) is a
+task. Its module, <Folder>/<task>_run.py (ARC/arc_run.py, VCS/vcst_run.py, WCS/wcst_run.py,
+syllogism/syllogism_run.py), gives
 - its runs: "next" or one of the run numbers in its folder's file names (DBPfMRITask.run_number);
-- its planned duration: `length`, an expression the module's constants compute
-  ("MAX_RUN_DURATION + FINAL_FIXATION + RUN_FEEDBACK_DURATION").
+- its planned duration: `length`, an expression its constants compute, those of its top level or of one
+  of its functions (arc_run.py sets them in _run_arc): LENGTH, from the controls screen to the run's
+  feedback, a wait on a key counted READING_S, as adapters/go_lengths.py counts it.
 Rig and controls: given fmri-gym's rig files (`rigs`, task_definitions' RIGS) and dbp_mri's controls/
 folder, a block passes --rig (the session's rig unless it picks another: the rig file) and --controls
 (its button mapping, one of controls/<task>*.json: arc.json, arc-GMPD3-ABXY-nav.json; the plainest
@@ -37,6 +39,16 @@ FILLED = {      # options the session fills in, by name: the scheduler's value t
 SKIPPED = {"help", "version", "count", "store_const", "append_const"}   # actions that take no value from a block
 ARITHMETIC = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
               ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod}   # what a script's constants may use
+READING_S = 30.0    # a wait on a key with no time limit (to read, to test the buttons, the trigger), as go_lengths.py
+LENGTH = (          # a run, from start to end: the first of these its module's constants compute, with READING_S
+    # ARC, VCST, WCST: the controls screen; the task's instructions (3 s, then the read-done key); the button
+    # check (each button, then a 2 s hold); the scanner's trigger; the scan, MAX_RUN_DURATION from the trigger
+    # (initial and final fixation included); the run's feedback. --no-instructions saves the 2nd term.
+    "INST_DURATION + (INSTRUCTIONS_MIN_DURATION + READING_S) + (READING_S + 2) + READING_S"
+    " + MAX_RUN_DURATION + RUN_FEEDBACK_DURATION",
+    # syllogism: no instructions (its hold is 1 s)
+    "INST_DURATION + (READING_S + 2) + READING_S + MAX_RUN_DURATION + RUN_FEEDBACK_DURATION",
+)
 
 
 @dataclass(frozen=True)
@@ -72,14 +84,15 @@ class DBPfMRITask(Task):
 
 
 def dbp_fmri_to_task(root: Path | str, category: Category = Category.LOCALIZER_MRI, duration_s: float = 300,
-                     durations: dict | None = None, length: str | tuple[str, ...] = (), startup_s: float = 0,
+                     durations: dict | None = None, length: str | tuple[str, ...] = LENGTH, startup_s: float = 0,
                      rigs: tuple[str, ...] = ()) -> list[Task]:
     """The tasks of a dbp_mri checkout, as it is now: one per choice of run.py's `task` argument. No
     run.py there: none.
 
     Its key is the task's name in lower case ("vcst"), its label the name ("VCST"). `durations`:
     planned durations in seconds by key, for the tasks whose `length` the constants cannot compute
-    (else `duration_s`); `startup_s` is added to each.
+    (else `duration_s`, said on stderr); `startup_s` is added to each (Python and PsychoPy starting up:
+    LENGTH already counts the screens before the trigger).
     """
     root = Path(root).expanduser()
     try:
@@ -113,6 +126,9 @@ def dbp_fmri_to_task(root: Path | str, category: Category = Category.LOCALIZER_M
             run_s = (durations or {}).get(key) or (module and _length(ast.parse(module.read_text(encoding="utf-8")), length))
         except (OSError, SyntaxError):
             run_s = None
+        if not run_s:
+            print(f"dbp_mri: {name}'s length is not computed from {module.relative_to(root) if module else f'*/{key}_run.py'}: "
+                  f"planned at {duration_s:g} s", file=sys.stderr)
         tasks.append(DBPfMRITask(key, name, category, ("python", "run.py", name), task_params,
                                  duration_s=(run_s or duration_s) + startup_s, project=root, options=tuple(task_options)))
     return tasks
@@ -180,21 +196,28 @@ def _literal(node, missing=None, names: dict | None = None):
 
 
 def _length(tree: ast.Module, expressions: str | tuple[str, ...]) -> float | None:
-    """A run's length in seconds: the first of `expressions` the script's constants can compute."""
-    constants = _constants(tree)
+    """A run's length in seconds: the first of `expressions` the script's constants can compute, with
+    READING_S. Its constants: those of one of its functions, in order, over those of its top level
+    (arc_run.py sets MAX_RUN_DURATION in _run_arc), else those of its top level alone."""
+    top = _constants(tree.body, {"READING_S": READING_S})
+    scopes = [_constants(node.body, dict(top)) for node in tree.body
+              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))] + [top]
     for expression in [expressions] if isinstance(expressions, str) else expressions:
-        value = _number(ast.parse(expression, mode="eval").body, constants)
-        if value is not None and value > 0:
-            return value
+        body = ast.parse(expression, mode="eval").body
+        for constants in scopes:
+            value = _number(body, constants)
+            if value is not None and value > 0:
+                return value
     return None
 
 
-def _constants(tree: ast.Module) -> dict[str, float]:
-    """The script's numeric constants, as its top-level assignments compute them, in order
-    (FINAL_FIXATION = 5.0; MAX_RUN_DURATION = 7 * 60.0 - FINAL_FIXATION: 415.0). A name given a value
-    computed any other way (a call, a config value) is left out."""
-    values: dict[str, float] = {}
-    for node in tree.body:
+def _constants(body: list[ast.stmt], values: dict[str, float] | None = None) -> dict[str, float]:
+    """The numeric constants of a block of statements (a module's, a function's), over `values`, as its
+    own assignments compute them, in order (FINAL_FIXATION_MIN = 5.0; MAX_RUN_DURATION = 7 * 60.0;
+    FINAL_DEADLINE = MAX_RUN_DURATION - FINAL_FIXATION_MIN: 415.0). A name given a value computed any
+    other way (a call, a config value) is left out, even one of `values`."""
+    values = {} if values is None else values
+    for node in body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
             target, value = node.targets[0], node.value
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
