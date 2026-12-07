@@ -6,13 +6,11 @@ dbp_mri runs every task through one script, run.py, which names them in its `tas
 
 Nothing of dbp_mri is imported or run to find them: run.py's argparse options are read from its
 source, each one a block parameter or a value the session fills in (FILLED: --subject, --session), and
-each choice of its `task` argument (a positional with choices: list(TASKS), TASKS = {"ARC": ...,
-"VCST": ..., "WCST": ..., "syllogism": ...}) is a task. Its module, <Folder>/<task>_run.py
-(ARC/arc_run.py, VCS/vcst_run.py, WCS/wcst_run.py, syllogism/syllogism_run.py), gives
+each choice of its `task` argument (choices=list(TASKS): ARC, VCST, WCST, syllogism) is a task. Its
+module, <Folder>/<task>_run.py (ARC/arc_run.py, VCS/vcst_run.py, WCS/wcst_run.py,
+syllogism/syllogism_run.py), gives
 - its runs: "next" or one of the run numbers in its folder's file names (DBPfMRITask.run_number);
-- its planned duration: `length`, an expression its constants compute, those of its top level or of one
-  of its functions (arc_run.py sets them in _run_arc): LENGTH, from the experimenter's start screen to
-  the run's feedback, a wait on a key counted READING_S, as adapters/go_lengths.py counts it.
+- its planned duration: one run, as its _run_<task> runs it (_run_length).
 Rig and controls: given fmri-gym's rig files (`rigs`, task_definitions' RIGS) and dbp_mri's controls/
 folder, a block passes --rig (the session's rig unless it picks another: the rig file) and --controls
 (its button mapping, one of controls/<task>*.json: arc.json, arc-GMPD3-ABXY-nav.json; the plainest
@@ -39,13 +37,7 @@ FILLED = {      # options the session fills in, by name: the scheduler's value t
 SKIPPED = {"help", "version", "count", "store_const", "append_const"}   # actions that take no value from a block
 ARITHMETIC = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
               ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod}   # what a script's constants may use
-READING_S = 30.0    # a wait on a key with no time limit (to read, to test the buttons, the trigger), as go_lengths.py
-# A run, from start to end, with its module's constants (every task alike): the experimenter's start key;
-# the controls screen and the task's instructions, each until the read-done key (--no-instructions skips
-# the second); the button check (each button, then a 2 s hold, 1 s in syllogism); the scanner's trigger;
-# the scan, MAX_RUN_DURATION from the trigger (initial and final fixation included); the run's feedback.
-LENGTH = ("READING_S + READING_S + READING_S + (READING_S + 2) + READING_S"
-          " + MAX_RUN_DURATION + RUN_FEEDBACK_DURATION")
+READING_S = 30.0    # a wait on a key with no time limit, as adapters/go_lengths.py counts it
 
 
 @dataclass(frozen=True)
@@ -81,15 +73,14 @@ class DBPfMRITask(Task):
 
 
 def dbp_fmri_to_task(root: Path | str, category: Category = Category.LOCALIZER_MRI, duration_s: float = 300,
-                     durations: dict | None = None, length: str | tuple[str, ...] = LENGTH, startup_s: float = 0,
+                     durations: dict | None = None, startup_s: float = 0,
                      rigs: tuple[str, ...] = ()) -> list[Task]:
     """The tasks of a dbp_mri checkout, as it is now: one per choice of run.py's `task` argument. No
     run.py there: none.
 
     Its key is the task's name in lower case ("vcst"), its label the name ("VCST"). `durations`:
-    planned durations in seconds by key, for the tasks whose `length` the constants cannot compute
-    (else `duration_s`, said on stderr); `startup_s` is added to each (Python and PsychoPy starting up:
-    LENGTH already counts the screens before the trigger).
+    planned durations in seconds by key, for the tasks whose module gives none (else `duration_s`,
+    said on stderr); `startup_s` is added to each (Python and PsychoPy starting up).
     """
     root = Path(root).expanduser()
     try:
@@ -108,11 +99,7 @@ def dbp_fmri_to_task(root: Path | str, category: Category = Category.LOCALIZER_M
     tasks: list[Task] = []
     for name in names:
         key, task_params, task_options = name.lower(), dict(params), list(options)
-        found = sorted(root.glob(f"*/{key}_run.py"))
-        module = found[0] if found else None
-        if len(found) > 1:
-            print(f"dbp_mri: several */{key}_run.py at {root} ({', '.join(str(p.relative_to(root)) for p in found)}): "
-                  f"{name} reads {module.relative_to(root)}", file=sys.stderr)
+        module = next(iter(sorted(root.glob(f"*/{key}_run.py"))), None)
         if "run" in task_params and not isinstance(task_params["run"], tuple) and module and (numbers := _run_numbers(module.parent)):
             task_params["run"] = (NEXT, *numbers)
         mine = sorted((c for c in controls if c == key or c.startswith(key + "-")), key=lambda c: (c != key, c.lower()))
@@ -125,13 +112,12 @@ def dbp_fmri_to_task(root: Path | str, category: Category = Category.LOCALIZER_M
             task_options = [o for o in task_options if o[0] not in ("rig", "controls")]
         run_s, why = (durations or {}).get(key), f"no */{key}_run.py"
         if not run_s and module:
-            where = str(module.relative_to(root))
-            try:                                            # bytes: a BOM or a coding line, as python reads them
-                run_s, missing = _length(ast.parse(module.read_bytes(), where), length)
-                why = (f"{where} sets no number for {', '.join(missing)}" if missing
-                       else f"{where}: {length!r} computes to no positive number")
+            where = module.relative_to(root)
+            try:                                            # bytes: a BOM, as python reads it
+                run_s, why = _run_length(ast.parse(module.read_bytes(), str(where)), key)
             except (OSError, SyntaxError) as exc:
-                why = f"{where} not read: {exc}"
+                why = f"not read: {exc}"
+            why = f"{where} {why}"
         if not run_s:
             print(f"dbp_mri: {name}'s length is not computed ({why}): planned at {duration_s:g} s", file=sys.stderr)
         tasks.append(DBPfMRITask(key, name, category, ("python", "run.py", name), task_params,
@@ -139,8 +125,36 @@ def dbp_fmri_to_task(root: Path | str, category: Category = Category.LOCALIZER_M
     return tasks
 
 
+def _run_length(tree: ast.Module, key: str) -> tuple[float | None, str]:
+    """One run of <task>_run.py, as its _run_<task> runs it, in seconds; else None and why not.
+
+        the experimenter's start key                          READING_S
+        the controls screen, until the read-done key          READING_S
+        the task's instructions, until the read-done key      READING_S   (--no-instructions skips them)
+        the button check: each button, then its core.wait     READING_S + 2 s (1 s in syllogism)
+        the scanner's trigger                                 READING_S
+        the scan, from the trigger                            MAX_RUN_DURATION (initial and final fixation in it)
+        the run's feedback                                    RUN_FEEDBACK_DURATION
+    """
+    run = next((node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == f"_run_{key}"), None)
+    if run is None:
+        return None, f"has no _run_{key}"
+    constants = _constants(run.body)
+    missing = [name for name in ("MAX_RUN_DURATION", "RUN_FEEDBACK_DURATION") if name not in constants]
+    if missing:
+        return None, f"sets no number for {', '.join(missing)} in _run_{key}"
+    check = next((node for node in ast.walk(run) if isinstance(node, ast.FunctionDef) and node.name == "run_button_check"), None)
+    holds = [_number(node.value.args[0], constants) for node in (check.body if check else [])
+             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and len(node.value.args) == 1
+             and ast.unparse(node.value.func) == "core.wait"]
+    if not holds or None in holds:
+        return None, "has no core.wait(<seconds>) after run_button_check's loop"
+    return (5 * READING_S + sum(holds)          # start key, controls, instructions, button check, trigger
+            + constants["MAX_RUN_DURATION"] + constants["RUN_FEEDBACK_DURATION"]), ""
+
+
 def _assigned(tree: ast.Module) -> dict:
-    """run.py's top-level names given a value written as is (tasks = ["ARC", "VCST", "WCST"])."""
+    """run.py's top-level names given a value written as is (TASKS = {"ARC": (...), ...})."""
     return {node.targets[0].id: value for node in tree.body
             if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
             and (value := _literal(node.value)) is not None}
@@ -149,7 +163,7 @@ def _assigned(tree: ast.Module) -> dict:
 def _options(tree: ast.Module, known: dict | None = None) -> tuple[list, dict]:
     """A script's argparse options, from its add_argument(...) calls in the order they come:
     (options as DBPfMRITask keeps them, the parameters a block gets). `known`: values its options may
-    name (choices=tasks)."""
+    name (choices=list(TASKS))."""
     calls = sorted((node for node in ast.walk(tree) if isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Attribute) and node.func.attr == "add_argument"),
                    key=lambda node: (node.lineno, node.col_offset))
@@ -206,32 +220,10 @@ def _literal(node, missing=None, names: dict | None = None):
         return missing
 
 
-def _length(tree: ast.Module, expressions: str | tuple[str, ...]) -> tuple[float | None, list[str]]:
-    """A run's length in seconds: the first of `expressions` the script's constants can compute, with
-    READING_S. Its constants: those of one of its functions, in order, over those of its top level
-    (arc_run.py sets MAX_RUN_DURATION in _run_arc), else those of its top level alone. With it, the
-    names the first expression needs that the script sets no number for, when none computes (as few
-    as one of its scopes lacks)."""
-    top = _constants(tree.body, {"READING_S": READING_S})
-    scopes = [_constants(node.body, dict(top)) for node in tree.body
-              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))] + [top]
-    bodies = [ast.parse(expression, mode="eval").body
-              for expression in ([expressions] if isinstance(expressions, str) else expressions)]
-    for body in bodies:
-        for constants in scopes:
-            value = _number(body, constants)
-            if value is not None and value > 0:
-                return value, []
-    needed = {node.id for node in ast.walk(bodies[0]) if isinstance(node, ast.Name)} if bodies else set()
-    return None, min((sorted(needed - set(constants)) for constants in scopes), key=len)
-
-
-def _constants(body: list[ast.stmt], values: dict[str, float] | None = None) -> dict[str, float]:
-    """The numeric constants of a block of statements (a module's, a function's), over `values`, as its
-    own assignments compute them, in order (FINAL_FIXATION_MIN = 5.0; MAX_RUN_DURATION = 7 * 60.0;
-    FINAL_DEADLINE = MAX_RUN_DURATION - FINAL_FIXATION_MIN: 415.0). A name given a value computed any
-    other way (a call, a config value) is left out, even one of `values`."""
-    values = {} if values is None else values
+def _constants(body: list[ast.stmt]) -> dict[str, float]:
+    """The numeric constants a function's statements set, in order (MAX_RUN_DURATION = 7 * 60.0: 420.0).
+    A name given a value computed any other way (a call, a config value) is left out."""
+    values: dict[str, float] = {}
     for node in body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
             target, value = node.targets[0], node.value
@@ -249,7 +241,7 @@ def _constants(body: list[ast.stmt], values: dict[str, float] | None = None) -> 
 
 
 def _number(node: ast.AST, names: dict[str, float]) -> float | None:
-    """Arithmetic on numbers and known `names` (7 * 60.0 - FINAL_FIXATION); None for anything else."""
+    """Arithmetic on numbers and known `names` (7 * 60.0 - FINAL_FIXATION_MIN); None for anything else."""
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
         return node.value
     if isinstance(node, ast.Name):
