@@ -93,7 +93,7 @@ def dbp_fmri_to_task(root: Path | str, category: Category = Category.LOCALIZER_M
     """
     root = Path(root).expanduser()
     try:
-        tree = ast.parse((root / "run.py").read_text(encoding="utf-8"), str(root / "run.py"))
+        tree = ast.parse((root / "run.py").read_bytes(), str(root / "run.py"))   # bytes: a BOM, as python reads it
         options, params = _options(tree, _assigned(tree))
     except (OSError, SyntaxError, ValueError) as exc:
         print(f"dbp_mri: could not read {root / 'run.py'} ({exc}): no tasks from it", file=sys.stderr)
@@ -108,7 +108,11 @@ def dbp_fmri_to_task(root: Path | str, category: Category = Category.LOCALIZER_M
     tasks: list[Task] = []
     for name in names:
         key, task_params, task_options = name.lower(), dict(params), list(options)
-        module = next(iter(sorted(root.glob(f"*/{key}_run.py"))), None)
+        found = sorted(root.glob(f"*/{key}_run.py"))
+        module = found[0] if found else None
+        if len(found) > 1:
+            print(f"dbp_mri: several */{key}_run.py at {root} ({', '.join(str(p.relative_to(root)) for p in found)}): "
+                  f"{name} reads {module.relative_to(root)}", file=sys.stderr)
         if "run" in task_params and not isinstance(task_params["run"], tuple) and module and (numbers := _run_numbers(module.parent)):
             task_params["run"] = (NEXT, *numbers)
         mine = sorted((c for c in controls if c == key or c.startswith(key + "-")), key=lambda c: (c != key, c.lower()))
@@ -119,13 +123,17 @@ def dbp_fmri_to_task(root: Path | str, category: Category = Category.LOCALIZER_M
                 print(f"dbp_mri: no controls/{key}*.json at {root}: {name} runs without --rig", file=sys.stderr)
             task_params = {n: v for n, v in task_params.items() if n not in ("rig", "controls")}
             task_options = [o for o in task_options if o[0] not in ("rig", "controls")]
-        try:
-            run_s = (durations or {}).get(key) or (module and _length(ast.parse(module.read_text(encoding="utf-8")), length))
-        except (OSError, SyntaxError):
-            run_s = None
+        run_s, why = (durations or {}).get(key), f"no */{key}_run.py"
+        if not run_s and module:
+            where = str(module.relative_to(root))
+            try:                                            # bytes: a BOM or a coding line, as python reads them
+                run_s, missing = _length(ast.parse(module.read_bytes(), where), length)
+                why = (f"{where} sets no number for {', '.join(missing)}" if missing
+                       else f"{where}: {length!r} computes to no positive number")
+            except (OSError, SyntaxError) as exc:
+                why = f"{where} not read: {exc}"
         if not run_s:
-            print(f"dbp_mri: {name}'s length is not computed from {module.relative_to(root) if module else f'*/{key}_run.py'}: "
-                  f"planned at {duration_s:g} s", file=sys.stderr)
+            print(f"dbp_mri: {name}'s length is not computed ({why}): planned at {duration_s:g} s", file=sys.stderr)
         tasks.append(DBPfMRITask(key, name, category, ("python", "run.py", name), task_params,
                                  duration_s=(run_s or duration_s) + startup_s, project=root, options=tuple(task_options)))
     return tasks
@@ -198,20 +206,24 @@ def _literal(node, missing=None, names: dict | None = None):
         return missing
 
 
-def _length(tree: ast.Module, expressions: str | tuple[str, ...]) -> float | None:
+def _length(tree: ast.Module, expressions: str | tuple[str, ...]) -> tuple[float | None, list[str]]:
     """A run's length in seconds: the first of `expressions` the script's constants can compute, with
     READING_S. Its constants: those of one of its functions, in order, over those of its top level
-    (arc_run.py sets MAX_RUN_DURATION in _run_arc), else those of its top level alone."""
+    (arc_run.py sets MAX_RUN_DURATION in _run_arc), else those of its top level alone. With it, the
+    names the first expression needs that the script sets no number for, when none computes (as few
+    as one of its scopes lacks)."""
     top = _constants(tree.body, {"READING_S": READING_S})
     scopes = [_constants(node.body, dict(top)) for node in tree.body
               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))] + [top]
-    for expression in [expressions] if isinstance(expressions, str) else expressions:
-        body = ast.parse(expression, mode="eval").body
+    bodies = [ast.parse(expression, mode="eval").body
+              for expression in ([expressions] if isinstance(expressions, str) else expressions)]
+    for body in bodies:
         for constants in scopes:
             value = _number(body, constants)
             if value is not None and value > 0:
-                return value
-    return None
+                return value, []
+    needed = {node.id for node in ast.walk(bodies[0]) if isinstance(node, ast.Name)} if bodies else set()
+    return None, min((sorted(needed - set(constants)) for constants in scopes), key=len)
 
 
 def _constants(body: list[ast.stmt], values: dict[str, float] | None = None) -> dict[str, float]:
