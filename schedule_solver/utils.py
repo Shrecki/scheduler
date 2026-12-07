@@ -133,8 +133,12 @@ def print_schedule(sessions, durations, calib_duration=120, fmap_duration=30, fi
     """One item per line, with its start time (mm:ss) within the session."""
     length = {"CAL": calib_duration, "fmap": fmap_duration} | durations
     session_nbrs = list(range(first_session,last_session))
-    for j, (seq, total) in enumerate(sessions, 1):
+    print(session_nbrs)
+    print(len(sessions))
+    for j, (seq, total) in enumerate(sessions):
+        print(j)
         k = session_nbrs[j]
+        #print(k)
         print(f"\nSession {k} ({total // 60} min {total % 60:02d} s)")
         t = 0
         for item in seq:
@@ -307,6 +311,6 @@ def export(runs, path, subject="sub-01", ses=1, total_s=None):
 def export_task_sequence(task_sequences, folder, subject, first_session,last_session):
     """Each session's runs as a file pair of its own: <folder>/<subject>_ses-NN.json and .sh."""
     session_nbrs = list(range(first_session, last_session))
-    for i, runs in enumerate(task_sequences, 1):
+    for i, runs in enumerate(task_sequences):
         ses = session_nbrs[i]
         print(export(runs, Path(folder) / f"{subject}_ses-{ses:02d}", subject, ses))
