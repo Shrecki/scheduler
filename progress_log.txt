@@ -1,0 +1,201 @@
+===============
+ACQUISITION IN PROGRESS (example_progress.json) - MRI
+===============
+Sessions done: 1 of 6 | scheduling sessions 2-6 | 105 min per session
+| task                        target runs  slot (min)                  done  left
+| AI GameStore -game1                  3       10.00         0 runs / 0 min     3
+| AI GameStore -game4                  3       10.00         1 run / 10 min     2
+| AI GameStore -game7                  3       10.00         1 run / 10 min     2
+| AI GameStore -game8                  3       10.00         1 run / 10 min     2
+| Baba Is Auto -all                    3       10.00        2 runs / 20 min     1
+| Rush Hour -all                       9       10.00        4 runs / 40 min     5
+| ViZDoom -all                         6       10.00                      -     6
+| Retinotopy (MRI)                     6        5.33     2 runs / 10.67 min     4
+| Multi-Task Battery: set_a            8        9.57      3 runs / 28.7 min     5
+| ARC                                  6        9.70      2 runs / 19.4 min     4
+| WCST                                 6        9.70        1 run / 9.7 min     5
+| VCST                                 6        9.70                      -     6
+| syllogism                            6        9.68                      -     6
+| Left to schedule: 482.8 min of blocks over 5 sessions   (* = set in the spec)
+Run numbers continue after: AI GameStore 3, ARC 2, Baba Is Auto 2, Multi-Task Battery: set_a 3, Retinotopy (MRI) 2, Rush Hour 4, WCST 1, fmap 17
+===============
+MEG TIME PLANNING
+===============
+Time planning: TARGET SESSION DURATION - 105min | 5 SESSIONS REQUIRED | TOTAL SCHEDULED TIME = 8.75 hours
+===============
+EFFECTIVE SESSION DURATION - 106.6 min | 96.6 min of task - 10.0 min of eyetrack calibration
+We need (assuming we need all 2 minutes of eyetracker every time!) 1.6 extra minutes per session.
+===============
+Task by task breakdown:
+| AI GameStore                 9 repetitions ->   90m00s (16.89% total time)
+| |-- -game1                   3 repetitions ->   30m00s ( 5.63% total time)
+| |-- -game4                   2 repetitions ->   20m00s ( 3.75% total time)
+| |-- -game7                   2 repetitions ->   20m00s ( 3.75% total time)
+| `-- -game8                   2 repetitions ->   20m00s ( 3.75% total time)
+| Baba Is Auto                 1 repetition  ->   10m00s ( 1.88% total time)
+| `-- -all                     1 repetition  ->   10m00s ( 1.88% total time)
+| Rush Hour                    5 repetitions ->   50m00s ( 9.38% total time)
+| `-- -all                     5 repetitions ->   50m00s ( 9.38% total time)
+| ViZDoom                      6 repetitions ->   60m00s (11.26% total time)
+| `-- -all                     6 repetitions ->   60m00s (11.26% total time)
+| Retinotopy (MRI)             4 repetitions ->   21m20s ( 4.00% total time)
+| Multi-Task Battery: set_a    5 repetitions ->   47m50s ( 8.98% total time)
+| ARC                          4 repetitions ->   38m48s ( 7.28% total time)
+| WCST                         5 repetitions ->   48m30s ( 9.10% total time)
+| VCST                         6 repetitions ->   58m12s (10.92% total time)
+| syllogism                    6 repetitions ->   58m06s (10.91% total time)
+===============
+Totals by category:
+| Games         210m00s (39.42%)
+| Localizers      0m00s ( 0.00%)
+| Tasks         272m46s (51.20%)
+| Eyetrack cal   50m00s ( 9.38%)
+| All           532m46s
+Note: all repetitions need about 6 sessions; scheduling 5.
+Unscheduled after 5 sessions: {'ViZDoom -all': 1, 'VCST': 1, 'syllogism': 1}
+Total: 8h39 for 8h45 asked (-5.6 min).
+[2, 3, 4, 5, 6]
+5
+0
+
+Session 2 (108 min 01 s)
+    0:00  CAL
+    2:00  Retinotopy (MRI)
+    7:20  fmap
+    7:40  ARC
+   17:22  fmap
+   17:42  Retinotopy (MRI)
+   23:02  fmap
+   23:22  CAL
+   25:22  VCST
+   35:04  fmap
+   35:24  ViZDoom -all
+   45:24  fmap
+   45:44  CAL
+   47:44  syllogism
+   57:25  fmap
+   57:45  AI GameStore -game1
+   67:45  fmap
+   68:05  CAL
+   70:05  WCST
+   79:47  fmap
+   80:07  Multi-Task Battery: set_a
+   89:41  fmap
+   90:01  CAL
+   92:01  Rush Hour -all
+  102:01  fmap
+  102:21  Retinotopy (MRI)
+  107:41  fmap
+1
+
+Session 3 (107 min 01 s)
+    0:00  CAL
+    2:00  Multi-Task Battery: set_a
+   11:34  fmap
+   11:54  VCST
+   21:36  fmap
+   21:56  CAL
+   23:56  AI GameStore -game8
+   33:56  fmap
+   34:16  WCST
+   43:58  fmap
+   44:18  CAL
+   46:18  ViZDoom -all
+   56:18  fmap
+   56:38  ARC
+   66:20  fmap
+   66:40  CAL
+   68:40  Rush Hour -all
+   78:40  fmap
+   79:00  syllogism
+   88:41  fmap
+   89:01  CAL
+   91:01  Retinotopy (MRI)
+   96:21  fmap
+   96:41  AI GameStore -game7
+  106:41  fmap
+2
+
+Session 4 (101 min 47 s)
+    0:00  CAL
+    2:00  syllogism
+   11:41  fmap
+   12:01  AI GameStore -game4
+   22:01  fmap
+   22:21  CAL
+   24:21  ARC
+   34:03  fmap
+   34:23  Baba Is Auto -all
+   44:23  fmap
+   44:43  CAL
+   46:43  WCST
+   56:25  fmap
+   56:45  Rush Hour -all
+   66:45  fmap
+   67:05  CAL
+   69:05  VCST
+   78:47  fmap
+   79:07  AI GameStore -game1
+   89:07  fmap
+   89:27  CAL
+   91:27  ViZDoom -all
+  101:27  fmap
+3
+
+Session 5 (101 min 21 s)
+    0:00  CAL
+    2:00  VCST
+   11:42  fmap
+   12:02  Rush Hour -all
+   22:02  fmap
+   22:22  CAL
+   24:22  ViZDoom -all
+   34:22  fmap
+   34:42  Multi-Task Battery: set_a
+   44:16  fmap
+   44:36  CAL
+   46:36  ARC
+   56:18  fmap
+   56:38  AI GameStore -game8
+   66:38  fmap
+   66:58  CAL
+   68:58  syllogism
+   78:39  fmap
+   78:59  AI GameStore -game7
+   88:59  fmap
+   89:19  CAL
+   91:19  WCST
+  101:01  fmap
+4
+
+Session 6 (101 min 13 s)
+    0:00  CAL
+    2:00  VCST
+   11:42  fmap
+   12:02  Multi-Task Battery: set_a
+   21:36  fmap
+   21:56  CAL
+   23:56  syllogism
+   33:37  fmap
+   33:57  ViZDoom -all
+   43:57  fmap
+   44:17  CAL
+   46:17  WCST
+   55:59  fmap
+   56:19  AI GameStore -game4
+   66:19  fmap
+   66:39  CAL
+   68:39  Multi-Task Battery: set_a
+   78:13  fmap
+   78:33  AI GameStore -game1
+   88:33  fmap
+   88:53  CAL
+   90:53  Rush Hour -all
+  100:53  fmap
+/home/guibertf/DBP/DBP_Welcome/DBP_sessionTemplate/MRI
+Saved sub-01_ses-02.json and sub-01_ses-02.sh; Exported sub-01_ses-02.pdf
+Saved sub-01_ses-03.json and sub-01_ses-03.sh; Exported sub-01_ses-03.pdf
+Saved sub-01_ses-04.json and sub-01_ses-04.sh; Exported sub-01_ses-04.pdf
+Saved sub-01_ses-05.json and sub-01_ses-05.sh; Exported sub-01_ses-05.pdf
+Saved sub-01_ses-06.json and sub-01_ses-06.sh; Exported sub-01_ses-06.pdf
+

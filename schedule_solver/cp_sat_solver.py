@@ -91,7 +91,7 @@ def main(argv=None):
     sessions, remaining = schedule(durations, repetitions, m["priorities"], types, n_sessions=n_sessions,
                                    time_budget_per_session=session_budget, n_calib_per_session=N_CALIB,
                                    calib_time_spacing=CALIBRATION_SPACING,
-                                   mandatory_min_repetitions_per_session=min_per_session,
+                                   mandatory_min_repetitions_per_session=min_per_session,fmap_duration=20,
                                    max_per_session=max_per_session, is_mri=m["is_mri"], exempt_from_fmap=[])
     #if first_session > 1:
     #    print(f"\n(The sessions below are sessions {first_session} to "

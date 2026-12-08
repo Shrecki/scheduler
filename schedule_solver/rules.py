@@ -228,7 +228,7 @@ def best_order(blocks, dur, session_budget, task_type, pairs, firsts, n, S, K, r
     return seq
  
  
-def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[str,int], tasks_priorities: dict[str, int], task_type: dict[str,Category], n_sessions: int=6, time_budget_per_session: int=105*60, n_calib_per_session: int=5, calib_time_spacing:int=20*60, calib_duration: int=2*60, mandatory_min_repetitions_per_session: dict[str,int]={}, is_mri: bool=False, fmap_duration: int=30, exempt_from_fmap: list[str]|None=None, new_task_blocks: int=1, keep_apart: list[list[str]]|None=None, repeat_pair_min: float=1.0, spread_weight: float=0.25, after_calibration: list[str]|None=None, after_calibration_weight: float=1.0, max_overshoot: int=5*60, max_per_session: list[tuple[str, int]]|None=None, seed=0):
+def schedule(tasks_individual_durations: dict[str,int], tasks_repetitions: dict[str,int], tasks_priorities: dict[str, int], task_type: dict[str,Category], n_sessions: int=6, time_budget_per_session: int=105*60, n_calib_per_session: int=5, calib_time_spacing:int=20*60, calib_duration: int=2*60, mandatory_min_repetitions_per_session: dict[str,int]={}, is_mri: bool=False, fmap_duration: int=20, exempt_from_fmap: list[str]|None=None, new_task_blocks: int=1, keep_apart: list[list[str]]|None=None, repeat_pair_min: float=1.0, spread_weight: float=0.25, after_calibration: list[str]|None=None, after_calibration_weight: float=1.0, max_overshoot: int=5*60, max_per_session: list[tuple[str, int]]|None=None, seed=0):
     """
     Given task and session specifications, design a schedule to best satisfy all constraints.
  

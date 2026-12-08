@@ -1,0 +1,23 @@
+{
+    "modality": "MRI",
+    "planned_sessions": 6,
+    "remaining_sessions": 5,
+    "session_max_duration_min": 105,
+    "min_repetitions_per_session": {
+        
+    },
+    "max_repetitions_per_session": {
+    },
+    "task_progress": {
+        "AI GameStore -game8": {"runs_done": 1},
+        "AI GameStore -game1":  {"runs_done": 0},
+        "AI GameStore -game7":  {"runs_done": 1},
+        "AI GameStore -game4":  {"runs_done": 1},
+        "Baba Is Auto -all":  {"runs_done": 2},
+        "Rush Hour -all":  {"runs_done": 4},
+        "Multi-Task Battery: set_a":  {"runs_done": 3},
+        "Retinotopy (MRI)":  {"runs_done": 2},
+        "WCST":  {"runs_done": 1},
+        "ARC":  {"runs_done": 2}
+    }
+}
