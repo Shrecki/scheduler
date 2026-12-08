@@ -54,17 +54,17 @@ mri_task_n_repetitions : dict[str, int] = {
     'AI GameStore -game7': 3,
     'AI GameStore -game8': 3,
     'Baba Is Auto -all': 3,
-    'Rush Hour -all': 9,
+    'Rush Hour -all': 7,
     'ViZDoom -all': 6,
 
     # Localizers
     'Retinotopy (MRI)': 6,
     'Multi-Task Battery: set_a': 8,
     # Tasks
-    'ARC': 6,
-    'WCST': 6,
-    'VCST': 6,
-    'syllogism': 6
+    'ARC': 4,
+    'WCST': 4,
+    'VCST': 4,
+    'syllogism': 4
 }
 
 # Specify here the scheduling priority of each game/task (relative to each other)
