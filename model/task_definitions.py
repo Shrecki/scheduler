@@ -68,12 +68,12 @@ EYETRACKERS: list[Task] = [
      Task("eyetrack_calibration_meg", "EyeTrack Calibration (MEG)", Category.EYETRACKER_CALIBRATION,
          uv(EYETRACKER_PATH, "python", "eyetrack_calibration.py", "--subject", "{subject}", "--session", "{ses:02d}",
             "--run", "{run:02d}", "--photodiode", "--screen", "{screen}"),
-         {"run": (NEXT, 1,2,3,4,5,6,7,8,9,10,11,12), "photodiode": True, "screen": 1},
+         {"run": (NEXT, 1,2,3,4,5,6,7,8,9,10,11,12), "photodiode": True, "screen": 1, "nottl": False},
          duration_s=120),
      Task("eyetrack_calibration_mri", "EyeTrack Calibration (MRI)", Category.EYETRACKER_CALIBRATION,
          uv(EYETRACKER_PATH, "python", "eyetrack_calibration.py", "--subject", "{subject}", "--session", "{ses:02d}",
-            "--run", "{run:02d}", "--photodiode", "--screen", "{screen}"),
-         {"run": (NEXT, 1, 2, 3, 4,5,6,7,8,9,10,11,12), "photodiode": False, "screen": 1},
+            "--run", "{run:02d}", "--photodiode", "--screen", "{screen}", "--no-ttl"),
+         {"run": (NEXT, 1, 2, 3, 4,5,6,7,8,9,10,11,12), "photodiode": False, "screen": 1. "nottl": True},
          duration_s=120),
 ]
 
