@@ -63,17 +63,18 @@ LOCALIZERS_MEG = LOCALIZERS_MEG + with_recording(with_defaults(mtb_to_task(DBP_M
 LOCALIZERS_MRI: list[Task] =  with_recording(with_defaults(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MRI, rigs=RIGS), controls="mtb-GMPD3-ABXY*"), EYES)
 LOCALIZERS_MRI = LOCALIZERS_MRI + with_recording(with_defaults(retinotopy_to_task(RETINOTOPY_PATH, Category.LOCALIZER_MRI, startup_s=20, rigs=RIGS), controls="gmpd3"), EYES)
 
+EYETRACK_CALIBRATION = ("python", "eyetrack_calibration.py", "--subject", "{subject}", "--session", "{ses:02d}",
+                        "--run", "{run:02d}", "{photodiode:--photodiode}", "--screen", "{screen}", "{nolpt:--no-lpt}")
+CALIBRATION_RUNS = (NEXT, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 
 EYETRACKERS: list[Task] = [
-     Task("eyetrack_calibration_meg", "EyeTrack Calibration (MEG)", Category.EYETRACKER_CALIBRATION,
-         uv(EYETRACKER_PATH, "python", "eyetrack_calibration.py", "--subject", "{subject}", "--session", "{ses:02d}",
-            "--run", "{run:02d}", "--photodiode", "--screen", "{screen}"),
-         {"run": (NEXT, 1,2,3,4,5,6,7,8,9,10,11,12), "photodiode": True, "screen": 1, "nottl": False},
+    Task("eyetrack_calibration_meg", "EyeTrack Calibration (MEG)", Category.EYETRACKER_CALIBRATION,
+         uv(EYETRACKER_PATH, *EYETRACK_CALIBRATION),
+         {"run": CALIBRATION_RUNS, "photodiode": True, "screen": 1, "nolpt": False},
          duration_s=120),
-     Task("eyetrack_calibration_mri", "EyeTrack Calibration (MRI)", Category.EYETRACKER_CALIBRATION,
-         uv(EYETRACKER_PATH, "python", "eyetrack_calibration.py", "--subject", "{subject}", "--session", "{ses:02d}",
-            "--run", "{run:02d}", "--photodiode", "--screen", "{screen}", "--no-ttl"),
-         {"run": (NEXT, 1, 2, 3, 4,5,6,7,8,9,10,11,12), "photodiode": False, "screen": 1. "nottl": True},
+    Task("eyetrack_calibration_mri", "EyeTrack Calibration (MRI)", Category.EYETRACKER_CALIBRATION,
+         uv(EYETRACKER_PATH, *EYETRACK_CALIBRATION),
+         {"run": CALIBRATION_RUNS, "photodiode": False, "screen": 1, "nolpt": True},
          duration_s=120),
 ]
 
