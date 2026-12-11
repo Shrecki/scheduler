@@ -59,8 +59,8 @@ COG_TASKS: list[Task] = COG_TASKS_MRI + COG_TASKS_MEG
 LOCALIZERS_MEG: list[Task] = with_recording(with_defaults(go_to_task(DBP_MEG_PATH / "bin", ["MEG-eye-movements", "MEG-left-right", "MEG-retinotopy", "MEG-motor-localizer","MEG-left-right", "MEG-button-press", "MEG-freeviewing"],
                                         category=Category.LOCALIZER_MEG, duration_s=120, sources=DBP_MEG_PATH / "cmd", rigs=RIGS), controls="*-GMPD3*"), EYES)
 
-LOCALIZERS_MEG = LOCALIZERS_MEG + with_recording(with_defaults(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MEG, rigs=RIGS), controls="mtb-GMPD3-ABXY*"), EYES)
-LOCALIZERS_MRI: list[Task] =  with_recording(with_defaults(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MRI, rigs=RIGS), controls="mtb-GMPD3-ABXY*"), EYES)
+LOCALIZERS_MEG = LOCALIZERS_MEG + with_recording(with_defaults(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MEG, rigs=RIGS), controls="mtb-GMPD3-ABXY*",photodiode="tl"), EYES)
+LOCALIZERS_MRI: list[Task] =  with_recording(with_defaults(mtb_to_task(DBP_MTB_PATH, category=Category.LOCALIZER_MRI, rigs=RIGS), controls="mtb-GMPD3-ABXY*", photodiode=None), EYES)
 LOCALIZERS_MRI = LOCALIZERS_MRI + with_recording(with_defaults(retinotopy_to_task(RETINOTOPY_PATH, Category.LOCALIZER_MRI, startup_s=20, rigs=RIGS), controls="gmpd3"), EYES)
 
 EYETRACK_CALIBRATION = ("python", "eyetrack_calibration.py", "--subject", "{subject}", "--session", "{ses:02d}",

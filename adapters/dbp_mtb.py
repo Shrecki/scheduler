@@ -9,7 +9,7 @@ from pathlib import Path
 from model.tasks import SESSION_RIG, Category, Task
  
 NEXT = "next"   # a run choice: the one after the earlier blocks' (see MtbTask.run_number)
- 
+PHOTODIODE = (None, "tl", "tr", "bl", "br")     # no square (run.py's default), or the screen corner of its square
  
 class MtbTask(Task):
     """One battery: run.py, playing one of its runs."""
@@ -29,7 +29,10 @@ class MtbTask(Task):
  
     def argv(self, params: dict, **context) -> list[str]:
         p = {**self.defaults(), **params}
-        return super().argv({**p, "run": self.run_number(p, context["before"])}, **context)
+        argv = super().argv({**p, "run": self.run_number(p, context["before"])}, **context)
+        if p.get("photodiode"):         # a corner (None: no flag at all, run.py has no word for it)
+            argv += ["--photodiode", p["photodiode"], "--pd-frames", str(p["pd_frames"])]
+        return argv
  
  
 def mtb_to_task(root: Path | str, category: Category = Category.LOCALIZER_MRI,
@@ -65,7 +68,7 @@ def mtb_to_task(root: Path | str, category: Category = Category.LOCALIZER_MRI,
         if not numbers:
             continue
         params = {"order": tuple(o.name.removeprefix("order_") for o in orders)} if orders else {}
-        params.update(run=(NEXT, *numbers), no_ttl=False, **with_rig)
+        params.update(run=(NEXT, *numbers), no_ttl=False, photodiode=PHOTODIODE, pd_frames=4, **with_rig)
         command = ("python", "run.py", "{subject}", battery.name, *(["{order}"] if orders else []),
                    "--run", "{run}", "{no_ttl:--no-ttl}",
                    *(["--rig", "{rig_file}", "--controls", "controls/{controls}.json"] if with_rig else []))
