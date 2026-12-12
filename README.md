@@ -10,7 +10,7 @@ Plans a session as a timeline of blocks, then runs each block's task as its own 
 ```sh
 git clone [repo name]
 cd [repo name]
-uv venv schedulerEnv --python 3.11
+uv venv schedulerEnv --python 3.12
 uv pip install -r requirements.txt
 ```
 
